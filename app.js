@@ -104,123 +104,179 @@
     { title: 'Tashqi burchak', kind: 'tashqi', items: [[0, 120], [0, 240], [0, 270], [0, 300]] },
     { title: 'Tortqi', kind: 'tortqi', items: [15, 20, 25, 30, 40, 50, 60, 70, 80, 90, 100, 110].map((length) => [0, length]) },
   ];
+  const GROUPS = [
+    { kind: 'panel', title: 'Apalavka' },
+    { kind: 'burchak', title: 'Ichki burchak' },
+    { kind: 'tashqi', title: 'Tashqi burchak' },
+    { kind: 'tortqi', title: 'Tortqi' },
+    { kind: 'shtir', title: 'Shtir va pona' },
+  ];
+  let category = 'panel';
 
   const findItem = (kind, w, h) => state.inventory.find((i) => i.kind === kind && i.w === w && i.h === h);
+  const keyOf = (item) => Calc.priceKey(item.kind, item.w, item.h);
+  const labelOf = (item) =>
+    item.kind === 'panel' ? `${item.w}×${item.h}`
+    : item.kind === 'burchak' ? `${item.w}×${item.w}, bal. ${item.h}`
+    : item.kind === 'shtir' ? 'Shtir va pona'
+    : `${item.h} sm`;
+  const stockOf = (item) => (findItem(item.kind, item.w, item.h) || {}).qty || 0;
 
-  /* Doimiy tovarlar jadvali: faqat sonini yozasiz, ro'yxat avtomatik to'ladi */
-  function renderCatalog() {
-    const card = el('div', { class: 'card' },
-      el('h2', null, 'Doimiy tovarlar'),
-      el('p', { class: 'hint' }, "Omboringizdagi sonini yozing. Yo'qlarini bo'sh qoldiring."),
-      CATALOG.flatMap((group) => [
-        el('h3', { class: 'sub' }, group.title),
-        el('div', { class: 'catalog' }, group.items.map(([w, h]) => {
-          const item = { kind: group.kind, w, h };
-          const label = group.kind === 'panel' ? `${w}×${h}` : group.kind === 'burchak' ? `${w}×${w}, bal. ${h}` : `${h} sm`;
-          return el('label', null, label,
-            el('input', {
-              inputmode: 'numeric', placeholder: '0', value: (findItem(group.kind, w, h) || {}).qty || '',
-              'aria-label': `${group.title} ${label}: soni`,
-              onchange: (e) => {
-                const qty = toNumber(e.target.value);
-                const valid = e.target.value.trim() === '' || (Number.isInteger(qty) && qty >= 0);
-                const found = findItem(group.kind, w, h);
-                if (!valid) { e.target.value = (found || {}).qty || ''; return; }
-                if (found) found.qty = qty || 0;
-                else if (qty > 0) state.inventory.push({ id: newId(), ...item, qty });
-                save(); renderStock({ keepCatalog: true }); clearResult();
-              },
-            }));
-        })),
-      ]));
-    $('#catalog').replaceChildren(card);
+  /* Toifadagi hamma tovar: doimiylari, keyin o'zingiz qo'shganlari */
+  function itemsOf(kind) {
+    const base = kind === 'shtir' ? [[0, 0]] : (CATALOG.find((g) => g.kind === kind) || { items: [] }).items;
+    const list = base.map(([w, h]) => ({ kind, w, h }));
+    const seen = new Set(list.map(keyOf));
+    const extra = state.inventory
+      .filter((i) => i.kind === kind && !seen.has(keyOf(i)))
+      .sort(byKind)
+      .map(({ w, h }) => ({ kind, w, h, custom: true }));
+    return list.concat(extra);
   }
 
-  /* Narx va og'irlik jadvali: bitta dona uchun. Doimiy tovarlar va qo'shimcha razmerlar */
-  let pricesOpen = false;
+  function renderStock() {
+    $('#empty-stock').hidden = state.inventory.length > 0;
 
-  function renderPrices() {
-    const rows = [];
-    const seen = new Set();
-    const addRow = (kind, w, h) => {
-      const key = Calc.priceKey(kind, w, h);
-      if (seen.has(key)) return;
-      seen.add(key);
-      rows.push({ kind, w, h, key });
-    };
-    for (const group of CATALOG) for (const [w, h] of group.items) addRow(group.kind, w, h);
-    addRow('shtir', 0, 0);
-    for (const item of [...state.inventory].sort(byKind)) addRow(item.kind, item.w, item.h);
+    const all = GROUPS.flatMap((group) => itemsOf(group.kind));
+    const stocked = all.filter((item) => stockOf(item) > 0);
+    const priced = (item) => (state.prices[keyOf(item)] || {}).price > 0;
+    const stat = (value, label) => el('div', { class: 'stat' }, el('b', null, String(value)), el('span', null, label));
 
-    const missing = rows.filter((row) => !(state.prices[row.key] || {}).price).length;
-    const field = (row, name, scale) => el('input', {
-      class: 'qty', inputmode: 'decimal', placeholder: '0',
-      value: (state.prices[row.key] || {})[name] || '',
-      'aria-label': `${itemName(row)}: ${name === 'price' ? 'narxi' : "og'irligi"}`,
-      onchange: (e) => {
-        const value = toAmount(e.target.value);
-        const valid = e.target.value.trim() === '' || (Number.isFinite(value) && value >= 0);
-        if (!valid) { e.target.value = (state.prices[row.key] || {})[name] || ''; return; }
-        state.prices[row.key] = { ...(state.prices[row.key] || { price: 0, kg: 0 }), [name]: value || 0 };
-        state.prices = cleanPrices(state.prices);
-        save(); clearResult();
+    const cats = el('div', { class: 'segments cats', role: 'tablist' }, GROUPS.map((group) => {
+      const count = itemsOf(group.kind).filter((item) => stockOf(item) > 0).length;
+      return el('button', {
+        type: 'button', role: 'tab', 'aria-pressed': String(category === group.kind),
+        onclick: () => { category = group.kind; renderStock(); },
+      }, group.title, count ? el('i', { class: 'count' }, String(count)) : null);
+    }));
+
+    const rows = itemsOf(category).map((item) => {
+      const qty = stockOf(item);
+      const entry = state.prices[keyOf(item)] || {};
+      const meta = [entry.price > 0 ? `${grouped(entry.price)} so'm` : null, entry.kg > 0 ? `${decimal(entry.kg)} kg` : null].filter(Boolean);
+      return el('button', {
+        type: 'button', class: qty ? 'item' : 'item empty', 'aria-label': `${itemName(item)}: ${qty} dona. Tahrirlash`,
+        onclick: () => openEditor(item),
       },
+      el('span', { class: 'what' },
+        el('b', null, labelOf(item)),
+        el('small', { class: meta.length ? null : 'none' }, meta.length ? meta.join(' · ') : 'narx va kg kiritilmagan')),
+      el('span', { class: 'badge-qty' }, qty ? `${qty} dona` : '0'));
     });
 
-    const details = el('details', { class: 'card', open: pricesOpen, ontoggle: (e) => { pricesOpen = e.target.open; } },
-      el('summary', null, "Narx va og'irlik",
-        el('small', { class: missing ? 'error' : null }, missing ? `narxi yo'q: ${missing} ta` : 'hammasi kiritilgan')),
-      el('p', { class: 'hint' }, "Bitta dona uchun narx (so'm) va og'irlik (kg). Natijada jami summa va kilo shundan hisoblanadi."),
-      el('table', null,
-        el('thead', null, el('tr', null, el('th', null, 'Tovar'), el('th', null, "Narxi, so'm"), el('th', null, 'Kg'))),
-        el('tbody', null, rows.map((row) => el('tr', null,
-          el('td', null, itemName(row)),
-          el('td', null, field(row, 'price')),
-          el('td', null, field(row, 'kg')))))));
-    $('#prices').replaceChildren(details);
+    $('#warehouse').replaceChildren(
+      el('div', { class: 'stats three' },
+        stat(stocked.length, 'xil tovar bor'),
+        stat(stocked.reduce((sum, item) => sum + stockOf(item), 0), 'dona'),
+        stat(stocked.filter((item) => !priced(item)).length, "narxi yo'q")),
+      cats,
+      el('div', { class: 'card items' }, rows,
+        el('button', { type: 'button', class: 'add-new', onclick: () => openEditor(null) }, "+ Yangi razmer qo'shish")));
+    renderJoints();
   }
 
-  function renderStock(options = {}) {
-    if (!options.keepCatalog) { renderCatalog(); renderPrices(); }
-    const box = $('#stock');
-    box.replaceChildren();
-    $('#empty-stock').hidden = state.inventory.length > 0;
-    renderJoints();
+  /* Tovar oynasi: soni, narxi va og'irligi shu yerda kiritiladi */
+  function openEditor(entry) {
+    const dialog = $('#item-dialog');
+    const fresh = !entry;
+    const found = fresh ? null : findItem(entry.kind, entry.w, entry.h);
+    const known = fresh ? {} : state.prices[keyOf(entry)] || {};
+    const error = el('p', { class: 'error', role: 'alert', hidden: true });
 
-    if (!state.inventory.length) {
-      box.append(el('p', { class: 'notice' }, "Ombor hali bo'sh. Yuqoridagi shakldan o'zingizdagi razmerlarni kiriting."));
-      return;
+    const kindSelect = el('select', { 'aria-label': 'Turi' },
+      GROUPS.map((group) => el('option', { value: group.kind, selected: group.kind === category }, group.title)));
+    const wLabel = el('span', null, 'Eni (sm)');
+    const hLabel = el('span', null, 'Balandligi (sm)');
+    const wInput = el('input', { inputmode: 'numeric', 'aria-label': 'Eni' });
+    const hInput = el('input', { inputmode: 'numeric', 'aria-label': 'Balandligi yoki uzunligi' });
+    const wField = el('label', null, wLabel, wInput);
+    const hField = el('label', null, hLabel, hInput);
+    const syncKind = () => {
+      const kind = kindSelect.value;
+      wLabel.textContent = kind === 'burchak' ? 'Tomoni (sm)' : 'Eni (sm)';
+      hLabel.textContent = kind === 'tortqi' ? 'Uzunligi (sm)' : 'Balandligi (sm)';
+      wField.hidden = !needsWidth(kind);
+      hField.hidden = kind === 'shtir';
+      if (kind === 'tortqi') hInput.setAttribute('list', 'tie-sizes');
+      else hInput.removeAttribute('list');
+    };
+    kindSelect.addEventListener('change', syncKind);
+    syncKind();
+
+    const qtyInput = el('input', { inputmode: 'numeric', placeholder: '0', value: found ? found.qty || '' : '', 'aria-label': 'Soni' });
+    const step = (delta) => {
+      const current = toNumber(qtyInput.value);
+      qtyInput.value = Math.max(0, (Number.isFinite(current) ? current : 0) + delta) || '';
+    };
+    const priceInput = el('input', { inputmode: 'decimal', placeholder: '0', value: known.price || '', 'aria-label': "Narxi, so'm" });
+    const kgInput = el('input', { inputmode: 'decimal', placeholder: '0', value: known.kg || '', 'aria-label': "Og'irligi, kg" });
+
+    const fail = (message) => { error.textContent = message; error.hidden = false; };
+    const amount = (input) => (input.value.trim() === '' ? 0 : toAmount(input.value));
+
+    function save_(e) {
+      e.preventDefault();
+      const kind = fresh ? kindSelect.value : entry.kind;
+      const w = fresh ? (needsWidth(kind) ? toNumber(wInput.value) : 0) : entry.w;
+      const h = fresh ? (kind === 'shtir' ? 0 : toNumber(hInput.value)) : entry.h;
+      const qty = qtyInput.value.trim() === '' ? 0 : toNumber(qtyInput.value);
+      const price = amount(priceInput);
+      const kg = amount(kgInput);
+
+      if (fresh && !([needsWidth(kind) ? w : 1, kind === 'shtir' ? 1 : h].every((v) => Number.isInteger(v) && v > 0) && w <= 1000 && h <= 1000)) {
+        return fail("Razmerni butun sonda kiriting (santimetrda, 1000 gacha).");
+      }
+      if (!Number.isInteger(qty) || qty < 0) return fail('Sonini butun son qilib yozing.');
+      if (fresh && qty < 1) return fail("Nechta borligini yozing.");
+      if (![price, kg].every((v) => Number.isFinite(v) && v >= 0)) return fail("Narx va og'irlikni raqam bilan yozing.");
+
+      const existing = findItem(kind, w, h);
+      if (existing) existing.qty = qty;
+      else if (qty > 0) state.inventory.push({ id: newId(), kind, w, h, qty });
+      state.prices[Calc.priceKey(kind, w, h)] = { price, kg };
+      state.prices = cleanPrices(state.prices);
+      category = kind;
+      save(); renderStock(); clearResult();
+      dialog.close();
     }
 
-    const rows = [...state.inventory]
-      .sort(byKind)
-      .map((item) =>
-        el('tr', null,
-          el('td', null, itemName(item)),
-          el('td', null, el('input', {
-            class: 'qty', inputmode: 'numeric', value: item.qty, 'aria-label': `${itemName(item)} soni`,
-            onchange: (e) => {
-              const qty = toNumber(e.target.value);
-              if (Number.isInteger(qty) && qty >= 0) { item.qty = qty; save(); clearResult(); renderCatalog(); }
-              else e.target.value = item.qty;
-            },
-          })),
-          el('td', null, el('button', {
-            type: 'button', class: 'remove', 'aria-label': `${itemName(item)} ni o'chirish`,
-            onclick: () => {
-              if (!confirm(`${itemName(item)} ombordan o'chirilsinmi?`)) return;
-              state.inventory = state.inventory.filter((i) => i !== item);
-              save(); renderStock(); clearResult();
-            },
-          }, '✕')),
-        ));
+    const form = el('form', { class: 'sheet', onsubmit: save_ },
+      el('h2', null, fresh ? "Yangi razmer qo'shish" : itemName(entry)),
+      fresh ? el('div', { class: 'fields' }, el('label', null, 'Turi', kindSelect), wField, hField) : null,
+      el('label', null, 'Omborda nechta bor',
+        el('div', { class: 'stepper' },
+          el('button', { type: 'button', 'aria-label': 'Kamaytirish', onclick: () => step(-1) }, '−'),
+          qtyInput,
+          el('button', { type: 'button', 'aria-label': "Ko'paytirish", onclick: () => step(1) }, '+'))),
+      el('div', { class: 'fields two' },
+        el('label', null, "Narxi, so'm (1 dona)", priceInput),
+        el('label', null, "Og'irligi, kg (1 dona)", kgInput)),
+      error,
+      el('div', { class: 'sheet-actions' },
+        !fresh && entry.custom ? el('button', {
+          type: 'button', class: 'danger',
+          onclick: () => {
+            if (!confirm(`${itemName(entry)} ombordan o'chirilsinmi?`)) return;
+            state.inventory = state.inventory.filter((i) => i !== found);
+            save(); renderStock(); clearResult();
+            dialog.close();
+          },
+        }, "O'chirish") : null,
+        el('button', { type: 'button', onclick: () => dialog.close() }, 'Bekor qilish'),
+        el('button', { type: 'submit', class: 'primary' }, 'Saqlash')));
 
-    box.append(el('table', { class: 'card' },
-      el('thead', null, el('tr', null, el('th', null, 'Razmer (eni×balandligi)'), el('th', null, 'Soni'), el('th', null, ''))),
-      el('tbody', null, rows)));
+    dialog.replaceChildren(form);
+    dialog.showModal();
+    (fresh ? wField.hidden ? hInput : wInput : qtyInput).focus();
+    if (!fresh) qtyInput.select();
   }
 
+  $('#item-dialog').addEventListener('click', (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });
+  $('#tie-sizes').append(...Calc.TIE_SIZES.map((size) => el('option', { value: size })));
+
   /* Chok uzunligiga qarab nechta shtir-pona va tortqi ketishi (o'zgartirsa bo'ladi) */
+  let jointsOpen = false;
+
   function renderJoints() {
     const lengths = [...new Set(state.inventory.filter((i) => i.kind === 'panel').flatMap((i) => [i.w, i.h]))].sort((a, b) => a - b);
     const input = (kind, length, fallback) => el('input', {
@@ -234,8 +290,8 @@
         save(); clearResult();
       },
     });
-    $('#joints').replaceChildren(...(lengths.length ? [el('div', { class: 'card' },
-      el('h2', null, "Bitta chokka nechta ketadi"),
+    $('#joints').replaceChildren(...(lengths.length ? [el('details', { class: 'card', open: jointsOpen, ontoggle: (e) => { jointsOpen = e.target.open; } },
+      el('summary', null, "Bitta chokka nechta ketadi", el('small', null, "shtir-pona va tortqi soni")),
       el('p', { class: 'hint' }, "Shtir-pona: 60 va 120 sm siz aytgan son. Tortqi: 120 sm siz aytgan son. Qolgani taxmin, tekshirib to'g'rilang."),
       el('table', null,
         el('thead', null, el('tr', null, el('th', null, 'Chok uzunligi'), el('th', null, 'Shtir-pona'), el('th', null, 'Tortqi (tik chokda)'))),
@@ -244,47 +300,6 @@
           el('td', null, input('pins', length, Calc.defaultPins(length))),
           el('td', null, input('ties', length, Calc.defaultTies(length))))))))] : []));
   }
-
-  $('#add-item').elements.kind.addEventListener('change', (e) => {
-    const kind = e.target.value;
-    const { w, h } = e.target.form.elements;
-    $('#w-label').textContent = kind === 'burchak' ? 'Tomoni (sm)' : 'Eni (sm)';
-    $('#h-label').textContent = kind === 'tortqi' ? 'Uzunligi (sm)' : 'Balandligi (sm)';
-    $('#w-field').hidden = !needsWidth(kind);
-    $('#h-field').hidden = kind === 'shtir';
-    w.required = needsWidth(kind);
-    h.required = kind !== 'shtir';
-    if (kind === 'tortqi') h.setAttribute('list', 'tie-sizes');
-    else h.removeAttribute('list');
-  });
-  $('#tie-sizes').append(...Calc.TIE_SIZES.map((size) => el('option', { value: size })));
-
-  $('#add-item').addEventListener('submit', (e) => {
-    e.preventDefault();
-    const form = e.target;
-    const kind = form.elements.kind.value;
-    const skip = { w: !needsWidth(kind), h: kind === 'shtir' };
-    const [w, h, qty] = ['w', 'h', 'qty'].map((n) => (skip[n] ? 0 : toNumber(form.elements[n].value)));
-    const valid = [skip.w ? 1 : w, skip.h ? 1 : h, qty].every((v) => Number.isInteger(v) && v > 0) && w <= 1000 && h <= 1000;
-    $('#item-error').hidden = valid;
-    if (!valid) {
-      $('#item-error').textContent = "Butun son kiriting. O'lchamlar santimetrda, 1000 sm gacha.";
-      return;
-    }
-    const same = state.inventory.find((i) => i.kind === kind && i.w === w && i.h === h);
-    if (same) same.qty += qty;
-    else state.inventory.push({ id: newId(), kind, w, h, qty });
-    const price = toAmount(form.elements.price.value);
-    const kg = toAmount(form.elements.kg.value);
-    if (price > 0 || kg > 0) {
-      const key = Calc.priceKey(kind, w, h);
-      state.prices[key] = { price: price > 0 ? price : (state.prices[key] || {}).price || 0, kg: kg > 0 ? kg : (state.prices[key] || {}).kg || 0 };
-    }
-    save(); renderStock(); clearResult();
-    form.elements.w.value = form.elements.h.value = form.elements.qty.value = '';
-    form.elements.price.value = form.elements.kg.value = '';
-    form.elements[!skip.w ? 'w' : !skip.h ? 'h' : 'qty'].focus();
-  });
 
   $('#export').addEventListener('click', () => {
     const blob = new Blob([JSON.stringify({ inventory: state.inventory, joints: state.joints, prices: state.prices }, null, 2)], { type: 'application/json' });

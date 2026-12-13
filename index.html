@@ -57,39 +57,16 @@
     </section>
 
     <section id="ombor" hidden>
-      <div id="catalog"></div>
-      <div id="prices"></div>
-
-      <form id="add-item" class="card">
-        <h2>Boshqa razmer qo'shish</h2>
-        <div class="fields">
-          <label>Turi
-            <select name="kind">
-              <option value="panel">Oddiy apalavka</option>
-              <option value="tashqi">Tashqi burchak</option>
-              <option value="burchak">Ichki burchak</option>
-              <option value="tortqi">Tortqi</option>
-              <option value="shtir">Shtir va pona</option>
-            </select>
-          </label>
-          <label id="w-field"><span id="w-label">Eni (sm)</span><input name="w" inputmode="numeric" required></label>
-          <label id="h-field"><span id="h-label">Balandligi (sm)</span><input name="h" inputmode="numeric" required></label>
-          <label>Soni (dona)<input name="qty" inputmode="numeric" required></label>
-          <label>Narxi (so'm, ixtiyoriy)<input name="price" inputmode="decimal"></label>
-          <label>Og'irligi (kg, ixtiyoriy)<input name="kg" inputmode="decimal"></label>
-        </div>
-        <button type="submit" class="primary">Qo'shish</button>
-        <p id="item-error" class="error" hidden></p>
-      </form>
-
-      <div id="stock"></div>
+      <div id="warehouse"></div>
       <div id="joints"></div>
       <datalist id="tie-sizes"></datalist>
 
-      <div class="tools">
+      <div class="tools backup">
         <button type="button" id="export">Zaxira nusxa olish</button>
         <label class="button">Nusxadan tiklash<input type="file" id="import" accept=".json,application/json" hidden></label>
       </div>
+
+      <dialog id="item-dialog" aria-label="Tovar ma'lumotlari"></dialog>
     </section>
   </main>
 

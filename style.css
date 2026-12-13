@@ -293,6 +293,54 @@ td.error { font-weight: 600; }
 .catalog label { font-size: 13px; font-weight: 600; color: var(--text); }
 .catalog input { text-align: center; font-weight: 600; }
 
+/* ---------- Ombor ---------- */
+
+.stats.three { grid-template-columns: repeat(3, 1fr); margin-bottom: 14px; }
+.stats.three .stat b { font-size: 24px; }
+.cats { flex-wrap: nowrap; overflow-x: auto; width: 100%; margin-bottom: 12px; scrollbar-width: none; }
+.cats::-webkit-scrollbar { display: none; }
+.cats button { flex: 0 0 auto; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
+.cats .count { font-style: normal; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 99px; background: var(--brand); color: var(--brand-ink); }
+
+.items { padding: 6px 14px; }
+.item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 62px;
+  padding: 10px 2px;
+  text-align: left;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+}
+.item:hover { background: var(--soft); border-color: var(--line); }
+.item .what { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.item .what b { font-size: 16px; }
+.item small { font-size: 12.5px; font-weight: 500; color: var(--muted); }
+.item small.none { color: var(--danger); opacity: 0.8; }
+.badge-qty { margin-left: auto; min-width: 64px; padding: 7px 12px; text-align: center; border-radius: 99px; background: var(--brand-soft); font-weight: 700; white-space: nowrap; }
+.item.empty .badge-qty { background: var(--soft); color: var(--muted); font-weight: 600; }
+.add-new { width: 100%; margin: 10px 0 4px; border-style: dashed; color: var(--muted); }
+.backup { margin-top: 4px; }
+
+dialog { width: min(440px, calc(100% - 24px)); max-height: calc(100% - 24px); padding: 0; border: 0; border-radius: 22px; background: var(--card); color: var(--text); box-shadow: 0 30px 70px -16px rgba(0, 0, 0, 0.55); }
+dialog::backdrop { background: rgba(10, 14, 22, 0.6); }
+.sheet { display: flex; flex-direction: column; gap: 14px; padding: 22px; }
+.sheet h2 { margin: 0; }
+.fields.two { grid-template-columns: 1fr 1fr; }
+.stepper { display: flex; gap: 8px; }
+.stepper input { text-align: center; font-size: 20px; font-weight: 700; }
+.stepper button { min-width: 52px; font-size: 22px; padding: 0; }
+.sheet-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 4px; }
+.sheet-actions .primary { width: auto; margin: 0; min-height: 44px; padding: 8px 24px; font-size: 15px; box-shadow: none; }
+@media (max-width: 560px) {
+  dialog { width: 100%; max-width: none; margin: auto 0 0; border-radius: 24px 24px 0 0; }
+  .sheet-actions .primary { flex: 1; }
+}
+
 .swatch { display: inline-block; width: 13px; height: 13px; margin-right: 8px; border-radius: 4px; vertical-align: -2px; }
 
 /* ---------- Qo'lda terish ---------- */
