@@ -166,6 +166,7 @@
 
   /* Bitta ish qismi qancha joy egallaydi (x bo'yicha) */
   function widthOf(shape) {
+    if (shape.rects) return shape.A + 80;
     if (shape.type === 'kolonna') return perRow(shape.count) * (shape.a + 90);
     if (shape.type === 'devor') return shape.L + 80;
     return shape.A + 80;
@@ -181,7 +182,7 @@
         -Math.floor(unit / columns) * (shape.b + 110),
       ];
     }
-    if (shape.type === 'devor') return (unit) => [cx, -unit * ((shape.t || 20) + 100)];
+    if (shape.type === 'devor' && !shape.rects) return (unit) => [cx, -unit * ((shape.t || 20) + 100)];
     if (shape.type === 'plita') return (unit) => [cx, -unit * (shape.B + 100)];
     return () => [cx, 0];
   }
@@ -216,6 +217,12 @@
       const [cx, cz] = center(corner.unit);
       const add = corner.kind === 'tashqi' ? addOuterCorner : addInnerCorner;
       add(scene, cx + corner.x, cz + corner.z, corner.sx, corner.sz, corner, nameOf);
+    }
+
+    /* Г va П devorning taqaladigan uchlaridagi mavjud devor */
+    for (const [x1, z1, x2, z2] of shape.olds || []) {
+      const [cx] = center(0);
+      scene.box([cx + x1, 0, z1], [cx + x2, shape.H + 30, z2], COLORS.oldWall);
     }
 
     /* Devor uchi taqaladigan mavjud devor */
@@ -290,6 +297,10 @@
       }
     }
 
+    for (const [x1, z1, x2, z2] of shape.olds || []) {
+      const [cx] = center(0);
+      rect(cx + x1, z1, cx + x2, z2, rgb(COLORS.oldWall));
+    }
     for (const [cx, cz, side] of oldWalls(shape, center)) {
       const x = cx + (side * shape.L) / 2;
       const half = (shape.t || 20) / 2 + 30;

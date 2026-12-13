@@ -252,8 +252,13 @@
       editor: true,
     },
     devor: {
-      title: "To'g'ri devor",
-      fields: [['L', 'Uzunligi (m)', 100], ['H', 'Balandligi (sm)', 1], ['t', 'Qalinligi (sm)', 1], ['count', 'Nechta devor', 0, 1]],
+      title: 'Devor',
+      /* Shakliga qarab maydonlar: to'g'ri, Г (2 ta devor) yoki П (3 ta devor) */
+      fieldsFor: (part) => ({
+        g: [['L1', 'Yotiq devor uzunligi (m)', 100], ['L2', 'Tik devor uzunligi (m)', 100], ['H', 'Balandligi (sm)', 1], ['t', 'Qalinligi (sm)', 1]],
+        p: [['L1', 'Chap devor uzunligi (m)', 100], ['L2', 'Ustki devor uzunligi (m)', 100], ['L3', "O'ng devor uzunligi (m)", 100], ['H', 'Balandligi (sm)', 1], ['t', 'Qalinligi (sm)', 1]],
+      }[part.form] || [['L', 'Uzunligi (m)', 100], ['H', 'Balandligi (sm)', 1], ['t', 'Qalinligi (sm)', 1], ['count', 'Nechta devor', 0, 1]]),
+      hintFor: (part) => (part.form === 'g' || part.form === 'p' ? "Uzunliklar tashqi tomondan, burchakdan boshlab o'lchanadi." : null),
       sides: true,
       orientation: true,
     },
@@ -417,7 +422,9 @@
     const box = $('#parts');
     box.replaceChildren(...state.parts.map((part, index) => {
       const type = TYPES[part.type];
-      const inputs = type.fields.map(([key, label, scale]) => {
+      const fields = type.fieldsFor ? type.fieldsFor(part) : type.fields;
+      const shaped = part.form === 'g' || part.form === 'p';
+      const inputs = fields.map(([key, label, scale]) => {
         const shown = part[key] == null ? '' : scale ? +(part[key] / scale).toFixed(3) : part[key];
         return el('label', null, label, el('input', {
           inputmode: 'decimal', value: shown,
@@ -433,9 +440,16 @@
         }));
       });
       if (type.sides) {
-        inputs.push(select(part, 'sides', 'Necha tomoni', [[2, 'Ikki tomoni'], [1, 'Bir tomoni']], renderParts));
-        if ((part.sides || 2) === 2) {
-          for (const [key, label] of [['wall1', 'Chap uchi'], ['wall2', "O'ng uchi"]]) {
+        inputs.unshift(select(part, 'form', 'Shakli', [['togri', "To'g'ri devor"], ['g', 'Г shakl'], ['p', 'П shakl']], () => {
+          if (part.form === 'g') Object.assign(part, { sides: 2, L1: part.L1 || 300, L2: part.L2 || 200, H: part.H || 60 });
+          if (part.form === 'p') Object.assign(part, { sides: 2, L1: part.L1 || 250, L2: part.L2 || 400, L3: part.L3 || 250, H: part.H || 60 });
+          save(); renderParts();
+        }));
+        if (!shaped) inputs.push(select(part, 'sides', 'Necha tomoni', [[2, 'Ikki tomoni'], [1, 'Bir tomoni']], renderParts));
+        if (shaped || (part.sides || 2) === 2) {
+          const names = part.form === 'g' ? ['1-uchi (yotiq devor)', '2-uchi (tik devor)']
+            : part.form === 'p' ? ['Chap devor uchi', "O'ng devor uchi"] : ['Chap uchi', "O'ng uchi"];
+          for (const [key, label] of [['wall1', names[0]], ['wall2', names[1]]]) {
             inputs.push(el('div', { class: 'sized ends' }, el('span', null, label),
               toggle(part, key, label, ['Yopiladi', 'Devorga taqaladi'])));
           }
@@ -454,7 +468,7 @@
             type: 'button', class: 'remove', 'aria-label': `${index + 1}-qismni o'chirish`,
             onclick: () => { state.parts.splice(index, 1); save(); renderParts(); clearResult(); },
           }, '✕')),
-        type.hint && el('p', { class: 'hint' }, type.hint),
+        (type.hint || (type.hintFor && type.hintFor(part))) && el('p', { class: 'hint' }, type.hint || type.hintFor(part)),
         el('div', { class: 'fields' }, inputs),
         type.editor ? planEditor(part) : null);
     }));
@@ -466,7 +480,7 @@
       const type = button.dataset.add;
       const part = { type, orientation: 'avto', ...(type === 'reja' ? samplePlan() : {}) };
       if (type === 'devor') part.sides = 2;
-      for (const [key, , , initial] of TYPES[type].fields) if (initial) part[key] = initial;
+      for (const [key, , , initial] of (TYPES[type].fieldsFor ? TYPES[type].fieldsFor(part) : TYPES[type].fields)) if (initial) part[key] = initial;
       state.parts.push(part);
       save(); renderParts(); clearResult();
     });

@@ -74,6 +74,66 @@ test('chizmalar xatosiz yasaladi', () => {
   assert.ok(scene.boxes.every((b) => [...b.min, ...b.max].every(Number.isFinite)));
 });
 
+/* Г va П shakldagi devorlar */
+const wallInv = [
+  ...[60, 50, 40, 30, 20].map((w) => ({ id: 'p' + w, kind: 'panel', w, h: 120, qty: 60 })),
+  { id: 'k', kind: 'burchak', w: 10, h: 120, qty: 40 },
+  { id: 't', kind: 'tashqi', w: 0, h: 120, qty: 40 },
+];
+const g = (extra) => calculate([{ type: 'devor', form: 'g', L1: 400, L2: 300, t: 40, H: 120, ...extra }], wallInv);
+const p = (extra) => calculate([{ type: 'devor', form: 'p', L1: 250, L2: 500, L3: 250, t: 40, H: 120, ...extra }], wallInv);
+const count = (r, kind) => r.corners.filter((c) => c.kind === kind).length;
+
+test('Г devor: o\'lchami, burchaklari, uchlari', () => {
+  const r = g();
+  assert.deepStrictEqual([r.shapes[0].A, r.shapes[0].B], [400, 300]);
+  assert.strictEqual(count(r, 'tashqi'), 5); // 4 ta tashqi + 1 ta uch (2 tadan)
+  assert.strictEqual(count(r, 'ichki'), 1);
+  assert.deepStrictEqual(sizes(r.faces.filter((f) => f.label.includes('devor uchi'))), [40, 40]);
+  assert.deepStrictEqual(sizes(r.faces.filter((f) => f.label.includes("burchak bo'lagi"))), [50, 50]);
+  assert.strictEqual(r.missing, 0);
+  assert.strictEqual(r.hardware.unmatched, 0);
+  assert.deepStrictEqual(r.hardware.ties.map((t) => t.length), [40]);
+});
+
+test("Г devor: uchi devorga taqalsa yopilmaydi va burchak qo'yilmaydi", () => {
+  const one = g({ wall1: true });
+  assert.strictEqual(count(one, 'tashqi'), 3);
+  assert.strictEqual(one.faces.filter((f) => f.label.includes('devor uchi')).length, 1);
+  const both = g({ wall1: true, wall2: true });
+  assert.strictEqual(count(both, 'tashqi'), 1);
+  assert.strictEqual(both.faces.filter((f) => f.label.includes('devor uchi')).length, 0);
+  assert.strictEqual(both.shapes[0].olds.length, 2);
+});
+
+test('П devor: 6 tashqi va 2 ichki burchak, tomonlari ro\'baro\'', () => {
+  const r = p();
+  assert.deepStrictEqual([r.shapes[0].A, r.shapes[0].B], [500, 250]);
+  assert.strictEqual(count(r, 'tashqi'), 6);
+  assert.strictEqual(count(r, 'ichki'), 2);
+  assert.strictEqual(r.faces.filter((f) => f.label.includes('devor uchi')).length, 2);
+  assert.strictEqual(r.missing, 0);
+  assert.strictEqual(r.hardware.unmatched, 0);
+  const wide = r.faces.filter((f) => f.place.nz !== 0 && !f.special);
+  assert.ok(wide.length >= 2);
+});
+
+test('Г va П chizmalari xatosiz yasaladi', () => {
+  for (const r of [g(), g({ wall2: true }), p(), p({ wall1: true })]) {
+    const plan = planSvg(r, 0);
+    assert.ok(!/NaN|undefined/.test(plan.markup));
+    const scene = buildScene(r, (id) => id, null);
+    assert.ok(scene.boxes.every((b) => [...b.min, ...b.max].every(Number.isFinite)));
+    assert.ok(scene.boxes.length > 50);
+  }
+});
+
+test('Г devor juda kalta bo\'lsa xato matni beradi', () => {
+  assert.strictEqual(g({ L1: 60 }).errors.length, 1);
+  assert.strictEqual(p({ L2: 90 }).errors.length, 1);
+  assert.strictEqual(g({ t: undefined }).errors.length, 1);
+});
+
 test("noto'g'ri reja xato matni beradi", () => {
   assert.strictEqual(calculate([{ ...notebook, cols: [400, 0, 400] }], inventory).errors.length, 1);
   assert.strictEqual(calculate([{ ...notebook, cells: [[false, false, false], [false, false, false]] }], inventory).errors.length, 1);

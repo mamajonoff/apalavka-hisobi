@@ -317,6 +317,7 @@
    * Mayda to'rda juft indeks — devor tasmasi, toq indeks — xona tasmasi.
    */
   function planGrid(plan) {
+    if (plan.rects) return gridOfRects(plan.rects);
     const { cols, vw, rows, hw, cells, open = [] } = plan;
     const strips = (rooms, walls) => walls.flatMap((wall, i) => (i < rooms.length ? [wall, rooms[i]] : [wall]));
     const widths = strips(cols, vw);
@@ -345,7 +346,39 @@
     const concrete = (j, i) =>
       j % 2 === 0 && i % 2 === 0 ? wall(j, i - 1) || wall(j, i + 1) || wall(j - 1, i) || wall(j + 1, i) : wall(j, i);
 
-    return { widths, heights, xs: edges(widths), zs: edges(heights), room, concrete };
+    return withOutside({ widths, heights, xs: edges(widths), zs: edges(heights), room, concrete });
+  }
+
+  /* Betonning to'rtburchaklaridan to'r (Г, П va boshqa devor shakllari uchun) */
+  function gridOfRects(rects) {
+    const unique = (list) => [...new Set(list)].sort((a, b) => a - b);
+    const xs = unique(rects.flatMap((r) => [r[0], r[2]]));
+    const zs = unique(rects.flatMap((r) => [r[1], r[3]]));
+    const widths = xs.slice(1).map((x, i) => x - xs[i]);
+    const heights = zs.slice(1).map((z, j) => z - zs[j]);
+    const concrete = (j, i) => j >= 0 && i >= 0 && j < heights.length && i < widths.length
+      && rects.some(([x1, z1, x2, z2]) => x1 <= xs[i] && xs[i + 1] <= x2 && z1 <= zs[j] && zs[j + 1] <= z2);
+    return withOutside({ widths, heights, xs, zs, room: () => false, concrete });
+  }
+
+  /* Bo'sh katak tashqi maydonga ulangan bo'lsa — tashqarida, aks holda xona ichida */
+  function withOutside(grid) {
+    const { widths, heights, concrete } = grid;
+    const outside = new Set();
+    const queue = [];
+    const visit = (j, i) => {
+      const key = `${j}:${i}`;
+      if (j < 0 || i < 0 || j >= heights.length || i >= widths.length || concrete(j, i) || outside.has(key)) return;
+      outside.add(key);
+      queue.push([j, i]);
+    };
+    for (let j = 0; j < heights.length; j++) { visit(j, 0); visit(j, widths.length - 1); }
+    for (let i = 0; i < widths.length; i++) { visit(0, i); visit(heights.length - 1, i); }
+    while (queue.length) {
+      const [j, i] = queue.pop();
+      visit(j - 1, i); visit(j + 1, i); visit(j, i - 1); visit(j, i + 1);
+    }
+    return { ...grid, outside: (j, i) => !concrete(j, i) && (outside.has(`${j}:${i}`) || j < 0 || i < 0 || j >= heights.length || i >= widths.length) };
   }
 
   /* Ketma-ket rost bo'lgan indekslar oralig'i: [[boshi, oxiri], ...] */
@@ -379,7 +412,7 @@
       [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([dx, dz]) => ({ dx, dz, solid: g.concrete(dz < 0 ? j - 1 : j, dx < 0 ? i - 1 : i) }));
     const solids = (j, i) => around(j, i).filter((q) => q.solid).length;
 
-    const outer = [];
+    let outer = [];
     const inner = [];
     for (let j = 0; j <= lines; j++) {
       for (let i = 0; i <= columns; i++) {
@@ -403,19 +436,22 @@
     const edges = [];
     for (const axis of ['x', 'z']) {
       const v = view[axis];
-      for (let k = 0; k < v.cross; k += 2) {
+      for (let k = 0; k < v.cross; k++) {
         const double = (m) => v.solid(k, m) && !v.solid(k - 1, m) && !v.solid(k + 1, m);
         for (const [first, last] of spans(v.count, double)) {
           /* Davomida yon devor boshlansa — u yerda ichki burchak turadi */
           const trim = (m) => (v.solid(k, m) && (v.solid(k - 1, m) || v.solid(k + 1, m)) ? c : 0);
-          const a = v.pos(first) + trim(first - 1);
-          const b = v.pos(last + 1) - trim(last + 1);
-          const roomAt = (line) => {
-            const [j, i] = v.point(line, first);
-            return j % 2 === 1 && i % 2 === 1 && g.room((j - 1) / 2, (i - 1) / 2);
-          };
+          const trimA = trim(first - 1);
+          const trimB = trim(last + 1);
+          const a = v.pos(first) + trimA;
+          const b = v.pos(last + 1) - trimB;
+          const outsideAt = (line) => g.outside(...v.point(line, first));
           if (b > a) {
-            runs.push({ axis, a, b, neg: v.side(k), pos: v.side(k + 1), t: v.size[k], outsideNeg: !roomAt(k - 1), outsidePos: !roomAt(k + 1) });
+            runs.push({
+              axis, a, b, neg: v.side(k), pos: v.side(k + 1), t: v.size[k],
+              outsideNeg: outsideAt(k - 1), outsidePos: outsideAt(k + 1),
+              safe: [trimA === 0, trimB === 0], // uchi erkin: ichki burchak yonida emas
+            });
           }
         }
       }
@@ -431,7 +467,7 @@
       }
     }
 
-    const specials = [];
+    let specials = [];
     for (const edge of edges) {
       const busy = [];
       if (edge.endA === 3) busy.push([edge.a, edge.a + c]);
@@ -454,18 +490,34 @@
       }
     }
 
+    /* Mavjud devorga taqalgan uchlar: yopilmaydi, burchak ham qo'yilmaydi */
+    const dropped = (plan.caps || []).filter((cap) => cap.abut).map((cap) => ({
+      axis: cap.axis,
+      fixed: cap.fixed - (cap.axis === 'z' ? A / 2 : B / 2),
+      a: cap.a - (cap.axis === 'z' ? B / 2 : A / 2),
+      b: cap.b - (cap.axis === 'z' ? B / 2 : A / 2),
+    }));
+    specials = specials.filter((s) => !dropped.some((d) => d.axis === s.axis && d.fixed === s.fixed && d.a === s.a && d.b === s.b));
+    outer = outer.filter((o) => !dropped.some((d) => (d.axis === 'z'
+      ? o.x === d.fixed && (o.z === d.a || o.z === d.b)
+      : o.z === d.fixed && (o.x === d.a || o.x === d.b))));
+    for (const run of runs) {
+      const meets = (at) => dropped.some((d) => d.axis !== run.axis && d.fixed === at && d.a <= run.neg && run.pos <= d.b);
+      run.abutA = meets(run.a);
+      run.abutB = meets(run.b);
+    }
+
     /* Chizma uchun: beton to'rtburchaklari, xonalar, devor qalinliklari */
     const rects = [];
     for (let j = 0; j < lines; j++) {
       for (let i = 0; i < columns; i++) if (g.concrete(j, i)) rects.push([px(i), pz(j), px(i + 1), pz(j + 1)]);
     }
     const rooms = [];
-    plan.rows.forEach((h, r) => plan.cols.forEach((w, col) => {
+    (plan.rows || []).forEach((h, r) => plan.cols.forEach((w, col) => {
       if (g.room(r, col)) rooms.push({ x: px(2 * col + 1), z: pz(2 * r + 1), w, h });
     }));
     const walls = { x: {}, z: {} };
-    for (let k = 0; k < lines; k += 2) walls.x[pz(k + 1)] = g.heights[k];
-    for (let k = 0; k < columns; k += 2) walls.z[px(k + 1)] = g.widths[k];
+    for (const run of runs) walls[run.axis][run.pos] = run.t; // ijobiy tomonining koordinatasi bo'yicha
     const marks = runs.map((run) => ({
       x: run.axis === 'x' ? (run.a + run.b) / 2 : (run.neg + run.pos) / 2,
       z: run.axis === 'x' ? (run.neg + run.pos) / 2 : (run.a + run.b) / 2,
@@ -473,7 +525,21 @@
       vertical: run.axis === 'z',
     }));
 
-    return { A, B, outer, inner, runs, specials, rects, rooms, walls, marks };
+    return { A, B, outer, inner, runs, specials, rects, rooms, walls, marks, dropped };
+  }
+
+  /* Г va П shakldagi devor: beton to'rtburchaklari va uchlari. Uzunliklar tashqi tomondan. */
+  function wallPath(form, [L1, L2, L3], t) {
+    if (form === 'g') {
+      return {
+        rects: [[0, 0, L1, t], [0, 0, t, L2]],
+        caps: [{ axis: 'z', fixed: L1, a: 0, b: t, dir: 1 }, { axis: 'x', fixed: L2, a: 0, b: t, dir: 1 }],
+      };
+    }
+    return {
+      rects: [[0, 0, L2, t], [0, 0, t, L1], [L2 - t, 0, L2, L3]],
+      caps: [{ axis: 'x', fixed: L1, a: 0, b: t, dir: 1 }, { axis: 'x', fixed: L3, a: L2 - t, b: L2, dir: 1 }],
+    };
   }
 
   /*
@@ -513,17 +579,27 @@
           segment(piece.b - piece.a, H, [side(piece.axis, piece.n, piece.fixed, piece.a, piece.kind)], { special: true, safe: piece.safe });
         }
         for (const run of found.runs) {
-          const name = (outside) => (!run.outsideNeg && !run.outsidePos ? 'ichki devor'
+          /* Ikki tomoni ham ochiq maydonga qaragan devor (Г, П): oddiygina 1- va 2-tomon */
+          const label = (outside, first) => (!run.outsideNeg && !run.outsidePos ? 'ichki devor'
+            : run.outsideNeg && run.outsidePos ? `devor, ${first ? 1 : 2}-tomon`
             : outside ? 'tashqi devor, tashqi tomoni' : 'tashqi devor, ichki tomoni');
           segment(run.b - run.a, H, [
-            side(run.axis, -1, run.neg, run.a, name(run.outsideNeg)),
-            side(run.axis, 1, run.pos, run.a, name(run.outsidePos)),
-          ]);
+            side(run.axis, -1, run.neg, run.a, label(run.outsideNeg, true)),
+            side(run.axis, 1, run.pos, run.a, label(run.outsidePos, false)),
+          ], { safe: run.safe, fillerFirst: run.abutA && !run.abutB });
         }
         for (const corner of found.outer) outer.push({ kind: 'tashqi', part: index, unit: 0, H, ...corner });
         for (const corner of found.inner) inner.push({ kind: 'ichki', part: index, unit: 0, H, size: c, ...corner });
-        const { A, B, rects, rooms, walls, marks } = found;
-        shapes.push({ part: index, type: part.type, A, B, H, c, rects, rooms, walls, marks, ...extra });
+        const { A, B, rects, rooms, walls, marks, dropped } = found;
+        /* Taqaladigan mavjud devorni ko'rsatish uchun to'rtburchaklar (markazga nisbatan) */
+        const olds = dropped.map((d, i) => {
+          const dir = plan.caps.filter((cap) => cap.abut)[i].dir;
+          const out = d.fixed + dir * 20;
+          return d.axis === 'z'
+            ? [Math.min(d.fixed, out), d.a - 30, Math.max(d.fixed, out), d.b + 30]
+            : [d.a - 30, Math.min(d.fixed, out), d.b + 30, Math.max(d.fixed, out)];
+        });
+        shapes.push({ part: index, type: part.type, A, B, H, c, rects, rooms, walls, marks, olds, ...extra });
       };
 
       if (part.type === 'poydevor') {
@@ -549,6 +625,17 @@
         if ([...cols, ...rows].some((size) => size < 2 * c)) return errors.push(`${name}: xona o'lchami juda kichik`);
         if (!cells.some((row) => row.some(Boolean))) return errors.push(`${name}: kamida bitta xona belgilang`);
         house(part, H, {});
+      } else if (part.type === 'devor' && (part.form === 'g' || part.form === 'p')) {
+        const { H, t } = part;
+        const lengths = part.form === 'g' ? [part.L1, part.L2] : [part.L1, part.L2, part.L3];
+        if (!need(H, t, ...lengths)) return errors.push(`${name}: balandlik, qalinlik va hamma devor uzunliklarini kiriting`);
+        if (lengths.some((length) => length < t + 3 * c) || (part.form === 'p' && part.L2 < 2 * t + 3 * c)) {
+          return errors.push(`${name}: devor uzunligi qalinlikka nisbatan juda kichik`);
+        }
+        const path = wallPath(part.form, lengths, t);
+        const abuts = [Boolean(part.wall1), Boolean(part.wall2)];
+        house({ rects: path.rects, caps: path.caps.map((cap, i) => ({ ...cap, abut: abuts[i] })) }, H,
+          { t, abuts, ends: abuts.filter((wall) => !wall).length });
       } else if (part.type === 'devor') {
         const { L, H } = part;
         if (!need(L, H)) return errors.push(`${name}: uzunlik va balandlikni kiriting`);

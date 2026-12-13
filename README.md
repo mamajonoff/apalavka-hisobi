@@ -24,6 +24,9 @@ Burchaklarga ketganidan ortib qolgan ichki burchak taxta o'rniga to'ldiruvchi bo
 ## Yotqizib terish
 Balandlikka aniq teng chiqsa (60, yoki 40 + 20) yoki bitta apalavkaning o'zi yetsa yotqiziladi. 40 + 40 = 80 qilib oshirib terilmaydi — bunday holda tik qo'yiladi.
 
+## Г va П shakldagi devor
+"Devor" kartasida shaklni tanlang. Uzunliklar tashqi tomondan, burchakdan boshlab o'lchanadi. Burchaklarda tashqi burchak, ichki burchakda 10 lik ichki burchak qo'yiladi; har bir uch alohida "Yopiladi" yoki "Devorga taqaladi" bo'ladi.
+
 ## To'g'ri devor
 Har bir uchi alohida belgilanadi: **Yopiladi** — devor qalinligidagi apalavka va 2 ta tashqi burchak; **Devorga taqaladi** — hech narsa qo'yilmaydi. Uchlar faqat ikki tomonli devorda hisoblanadi.
 
