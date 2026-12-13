@@ -870,7 +870,41 @@
     return result;
   }
 
-  const api = { calculate, fitFace, bestStack, describe, planGrid, defaultPins, defaultTies, TIE_SIZES };
+  /* Tovarning narx va og'irlik jadvalidagi kaliti */
+  const priceKey = (kind, w, h) => `${kind}:${kind === 'panel' || kind === 'burchak' ? w : 0}:${kind === 'shtir' ? 0 : h}`;
+
+  /*
+   * Jami narx va og'irlik. prices: { kalit: { price, kg } } — bitta dona uchun.
+   * discount: { mode: 'percent' | 'sum' | 'final', value } — foiz, summa yoki kelishilgan yakuniy narx.
+   */
+  function pricing(result, inventory, prices = {}, discount = {}) {
+    const lines = [];
+    const add = (kind, w, h, count) => {
+      if (!(count > 0)) return;
+      const key = priceKey(kind, w, h);
+      const { price = 0, kg = 0 } = prices[key] || {};
+      lines.push({ key, kind, w, h, count, price, kg, sum: count * price, weight: count * kg, noPrice: !(price > 0), noKg: !(kg > 0) });
+    };
+    for (const item of inventory) {
+      if (item.kind === 'panel' || item.kind === 'burchak' || item.kind === 'tashqi') add(item.kind, item.w, item.h, result.used.get(item.id));
+    }
+    add('shtir', 0, 0, result.hardware.pins);
+    for (const { length, count } of result.hardware.ties) if (length != null) add('tortqi', 0, length, count);
+
+    const subtotal = lines.reduce((sum, line) => sum + line.sum, 0);
+    const weight = lines.reduce((sum, line) => sum + line.weight, 0);
+    const value = Math.max(0, Number(discount.value) || 0);
+    let amount = 0;
+    if (discount.mode === 'percent') amount = Math.round((subtotal * Math.min(value, 100)) / 100);
+    else if (discount.mode === 'sum') amount = Math.min(value, subtotal);
+    else if (discount.mode === 'final' && value > 0) amount = subtotal - value; // manfiy bo'lsa — ustama
+    return {
+      lines, subtotal, weight, amount, total: subtotal - amount,
+      noPrice: lines.filter((line) => line.noPrice), noKg: lines.filter((line) => line.noKg),
+    };
+  }
+
+  const api = { calculate, pricing, priceKey, fitFace, bestStack, describe, planGrid, defaultPins, defaultTies, TIE_SIZES };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Calc = api;
 })(typeof window !== 'undefined' ? window : globalThis);

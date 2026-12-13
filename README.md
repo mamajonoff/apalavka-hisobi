@@ -35,6 +35,9 @@ Har bir uchi alohida belgilanadi: **Yopiladi** — devor qalinligidagi apalavka 
 ## Chizma bo'yicha uy
 Г, П va boshqa shakldagi uylar uchun. Chapdan o'ngga va tepadan pastga xonalarning ichki o'lchamlari hamda devor qalinliklari kiritiladi, rejada qaysi katakda xona borligi belgilanadi. Ikki xona orasidagi devorni bosib olib tashlash mumkin.
 
+## Narx, og'irlik va chegirma
+"Narx va og'irlik" jadvaliga bitta dona uchun narx (so'm) va og'irlikni (kg) yozing. Natijada jami summa va kilo chiqadi, shtir-pona va tortqi ham hisobga olinadi. Chegirma uch xil: foiz, summa yoki kelishilgan yakuniy narx. Narxi yoki kilosi kiritilmagan tovar qizil bilan ko'rsatiladi. Jadval "Zaxira nusxa"ga ham kiradi.
+
 ## Qo'lda terish
 Hisobdan keyin "Qo'lda terish" oynasida tomonni tanlang yoki tepadan chizmada apalavkani bosing. Uni boshqasiga almashtirish, surish, olib tashlash va qo'shish mumkin. Qo'lda terilgani saqlanadi, ombordan avval ayriladi, qolgan tomonlar avtomatik teriladi. Ombordagidan ko'p qo'yilsa "yetmaydi" deb ko'rsatiladi.
 
@@ -60,4 +63,4 @@ Hisobdan keyin "Qo'lda terish" oynasida tomonni tanlang yoki tepadan chizmada ap
 - `app.js`, `index.html`, `style.css` — interfeys
 - `manifest.webmanifest`, `sw.js` — saytga joylanganda telefonga o'rnatish uchun
 - `view3d.js` — 3D ko'rinish (tashqi kutubxonasiz)
-- Test: `node --test test/calc.test.js test/view3d.test.js test/plan.test.js`
+- Test: `node --test test/calc.test.js test/view3d.test.js test/plan.test.js test/pricing.test.js`

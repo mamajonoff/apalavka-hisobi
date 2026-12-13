@@ -24,6 +24,19 @@
   }
   state.joints = cleanJoints(state.joints);
 
+  /* Narx va og'irlik: { 'panel:60:120': { price, kg } } — bitta dona uchun. Chegirma — hisob uchun. */
+  function cleanPrices(prices) {
+    const clean = {};
+    for (const [key, entry] of Object.entries(prices || {})) {
+      const price = Number(entry && entry.price);
+      const kg = Number(entry && entry.kg);
+      if (/^[a-z]+:\d+:\d+$/.test(key) && (price > 0 || kg > 0)) clean[key] = { price: price > 0 ? price : 0, kg: kg > 0 ? kg : 0 };
+    }
+    return clean;
+  }
+  state.prices = cleanPrices(state.prices);
+  state.discount = ['percent', 'sum', 'final'].includes((state.discount || {}).mode) ? state.discount : { mode: 'percent', value: 0 };
+
   /* "Uy poydevori" bo'limi olib tashlangan: saqlanganlari chizma bo'yicha uyga o'tkaziladi */
   function asPlan(part) {
     const { t, H, nx = 0, ny = 0 } = part;
@@ -62,6 +75,17 @@
     return clean === '' ? NaN : Number(clean);
   };
   const meters = (cm) => `${+(cm / 100).toFixed(2)} m`;
+  /* "1 250 000" kabi bo'shliqli yozuvni ham tushunadi */
+  const toAmount = (text) => toNumber(String(text).replace(/[\s\u00a0_]/g, ''));
+  const grouped = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+  const money = (n) => `${n < 0 ? '−' : ''}${grouped(Math.abs(n))} so'm`;
+  /* 252,8 kg: bitta kasr xonasigacha */
+  const decimal = (n) => {
+    const tenths = Math.round(n * 10);
+    const whole = Math.trunc(tenths / 10);
+    return `${grouped(whole)}${tenths % 10 ? `,${tenths % 10}` : ''}`;
+  };
+  const kilo = (n) => `${decimal(n)} kg`;
   const itemName = (item) =>
     item.kind === 'tashqi' ? `Tashqi burchak ${item.h} sm`
     : item.kind === 'burchak' ? `Ichki burchak ${item.w}×${item.w}, bal. ${item.h} sm`
@@ -112,8 +136,52 @@
     $('#catalog').replaceChildren(card);
   }
 
+  /* Narx va og'irlik jadvali: bitta dona uchun. Doimiy tovarlar va qo'shimcha razmerlar */
+  let pricesOpen = false;
+
+  function renderPrices() {
+    const rows = [];
+    const seen = new Set();
+    const addRow = (kind, w, h) => {
+      const key = Calc.priceKey(kind, w, h);
+      if (seen.has(key)) return;
+      seen.add(key);
+      rows.push({ kind, w, h, key });
+    };
+    for (const group of CATALOG) for (const [w, h] of group.items) addRow(group.kind, w, h);
+    addRow('shtir', 0, 0);
+    for (const item of [...state.inventory].sort(byKind)) addRow(item.kind, item.w, item.h);
+
+    const missing = rows.filter((row) => !(state.prices[row.key] || {}).price).length;
+    const field = (row, name, scale) => el('input', {
+      class: 'qty', inputmode: 'decimal', placeholder: '0',
+      value: (state.prices[row.key] || {})[name] || '',
+      'aria-label': `${itemName(row)}: ${name === 'price' ? 'narxi' : "og'irligi"}`,
+      onchange: (e) => {
+        const value = toAmount(e.target.value);
+        const valid = e.target.value.trim() === '' || (Number.isFinite(value) && value >= 0);
+        if (!valid) { e.target.value = (state.prices[row.key] || {})[name] || ''; return; }
+        state.prices[row.key] = { ...(state.prices[row.key] || { price: 0, kg: 0 }), [name]: value || 0 };
+        state.prices = cleanPrices(state.prices);
+        save(); clearResult();
+      },
+    });
+
+    const details = el('details', { class: 'card', open: pricesOpen, ontoggle: (e) => { pricesOpen = e.target.open; } },
+      el('summary', null, "Narx va og'irlik",
+        el('small', { class: missing ? 'error' : null }, missing ? `narxi yo'q: ${missing} ta` : 'hammasi kiritilgan')),
+      el('p', { class: 'hint' }, "Bitta dona uchun narx (so'm) va og'irlik (kg). Natijada jami summa va kilo shundan hisoblanadi."),
+      el('table', null,
+        el('thead', null, el('tr', null, el('th', null, 'Tovar'), el('th', null, "Narxi, so'm"), el('th', null, 'Kg'))),
+        el('tbody', null, rows.map((row) => el('tr', null,
+          el('td', null, itemName(row)),
+          el('td', null, field(row, 'price')),
+          el('td', null, field(row, 'kg')))))));
+    $('#prices').replaceChildren(details);
+  }
+
   function renderStock(options = {}) {
-    if (!options.keepCatalog) renderCatalog();
+    if (!options.keepCatalog) { renderCatalog(); renderPrices(); }
     const box = $('#stock');
     box.replaceChildren();
     $('#empty-stock').hidden = state.inventory.length > 0;
@@ -206,13 +274,20 @@
     const same = state.inventory.find((i) => i.kind === kind && i.w === w && i.h === h);
     if (same) same.qty += qty;
     else state.inventory.push({ id: newId(), kind, w, h, qty });
+    const price = toAmount(form.elements.price.value);
+    const kg = toAmount(form.elements.kg.value);
+    if (price > 0 || kg > 0) {
+      const key = Calc.priceKey(kind, w, h);
+      state.prices[key] = { price: price > 0 ? price : (state.prices[key] || {}).price || 0, kg: kg > 0 ? kg : (state.prices[key] || {}).kg || 0 };
+    }
     save(); renderStock(); clearResult();
     form.elements.w.value = form.elements.h.value = form.elements.qty.value = '';
+    form.elements.price.value = form.elements.kg.value = '';
     form.elements[!skip.w ? 'w' : !skip.h ? 'h' : 'qty'].focus();
   });
 
   $('#export').addEventListener('click', () => {
-    const blob = new Blob([JSON.stringify({ inventory: state.inventory, joints: state.joints }, null, 2)], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify({ inventory: state.inventory, joints: state.joints, prices: state.prices }, null, 2)], { type: 'application/json' });
     const link = el('a', { href: URL.createObjectURL(blob), download: 'apalavka-ombor.json' });
     link.click();
     URL.revokeObjectURL(link.href);
@@ -234,6 +309,7 @@
       if (state.inventory.length && !confirm('Hozirgi ombor fayldagisi bilan almashtirilsinmi?')) return;
       state.inventory = items;
       state.joints = cleanJoints(data.joints);
+      state.prices = cleanPrices(data.prices);
       save(); renderStock(); clearResult();
     } catch (err) {
       alert("Faylni o'qib bo'lmadi. Bu dasturdan olingan zaxira nusxani tanlang.");
@@ -725,8 +801,9 @@
         type: 'button',
         onclick: (e) => {
           const done = () => { e.target.textContent = 'Nusxa olindi ✓'; };
-          const manual = () => prompt('Matnni belgilab nusxa oling:', text);
-          if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, manual);
+          const manual = () => prompt('Matnni belgilab nusxa oling:', [text, ...pricingText(result)].join('\n'));
+          const full = [text, ...pricingText(result)].join('\n');
+          if (navigator.clipboard) navigator.clipboard.writeText(full).then(done, manual);
           else manual();
         },
       }, 'Nusxa olish (Telegram uchun)'),
@@ -740,7 +817,79 @@
       el('summary', null, 'Tomonma-tomon chizma (razmerlari bilan)'),
       faces.map(({ entry, count }) => drawFace(entry, count, items)));
 
-    box.append(summary, planCard(result), editorCard(result, items), view3dCard(result, items), drawings);
+    box.append(summary, pricingCard(result), planCard(result), editorCard(result, items), view3dCard(result, items), drawings);
+  }
+
+  /* ---------- Narx, og'irlik va chegirma ---------- */
+
+  const DISCOUNT_MODES = [['percent', 'Foiz, %'], ['sum', "Summa, so'm"], ['final', 'Kelishilgan narx']];
+
+  /* Nusxa olish uchun qatorlar (hozirgi chegirma bilan) */
+  function pricingText(result) {
+    const t = Calc.pricing(result, state.inventory, state.prices, state.discount);
+    if (!t.lines.length || (t.subtotal === 0 && t.weight === 0)) return [];
+    const mode = DISCOUNT_MODES.find(([id]) => id === state.discount.mode)[1];
+    return [
+      `Jami summa: ${money(t.subtotal)}`,
+      `Og'irligi: ${kilo(t.weight)}`,
+      ...(t.amount ? [`${t.amount > 0 ? 'Chegirma' : 'Ustama'} (${mode.toLowerCase()}): ${money(-t.amount)}`] : []),
+      `To'lanadigan summa: ${money(t.total)}`,
+    ];
+  }
+
+  function pricingCard(result) {
+    const totals = el('div', { class: 'totals' });
+    const hint = el('p', { class: 'hint' });
+    const input = el('input', {
+      inputmode: 'decimal', placeholder: '0', 'aria-label': 'Chegirma qiymati',
+      value: state.discount.value || '',
+      oninput: (e) => {
+        const value = toAmount(e.target.value);
+        const ok = e.target.value.trim() === '' || (Number.isFinite(value) && value >= 0);
+        e.target.classList.toggle('invalid', !ok);
+        if (!ok) return;
+        state.discount.value = value || 0;
+        save(); draw();
+      },
+    });
+    const modes = el('div', { class: 'segments', role: 'group', 'aria-label': 'Chegirma turi' },
+      DISCOUNT_MODES.map(([id, text]) => el('button', {
+        type: 'button', 'data-mode': id, 'aria-pressed': String(state.discount.mode === id),
+        onclick: () => { state.discount.mode = id; save(); draw(); },
+      }, text)));
+
+    function draw() {
+      const t = Calc.pricing(result, state.inventory, state.prices, state.discount);
+      [...modes.children].forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === state.discount.mode)));
+      const names = (list) => list.map((line) => itemName(line)).join(', ');
+      hint.replaceChildren(
+        t.noPrice.length ? el('span', { class: 'error' }, `Narxi kiritilmagan (0 deb olindi): ${names(t.noPrice)}. `) : '',
+        t.noKg.length ? el('span', { class: 'error' }, `Og'irligi kiritilmagan: ${names(t.noKg)}.`) : '');
+      totals.replaceChildren(...[
+        el('div', null, el('span', null, 'Jami summa'), el('b', null, money(t.subtotal))),
+        el('div', null, el('span', null, "Jami og'irlik"), el('b', null, kilo(t.weight))),
+        t.amount ? el('div', { class: t.amount > 0 ? 'cut' : null }, el('span', null, t.amount > 0 ? 'Chegirma' : 'Ustama'), el('b', null, money(-t.amount))) : null,
+        el('div', { class: 'grand' }, el('span', null, "To'lanadigan summa"), el('b', null, money(t.total))),
+      ].filter(Boolean));
+    }
+
+    const t = Calc.pricing(result, state.inventory, state.prices, state.discount);
+    const card = el('div', { class: 'card pricing' },
+      el('h2', null, "Narx va og'irlik"),
+      el('table', null,
+        el('thead', null, el('tr', null, el('th', null, 'Tovar'), el('th', null, 'Soni'), el('th', null, 'Summa'), el('th', null, 'Kg'))),
+        el('tbody', null, t.lines.map((line) => el('tr', null,
+          el('td', null, itemName(line)),
+          el('td', null, String(line.count)),
+          el('td', { class: line.noPrice ? 'error' : null }, line.noPrice ? '—' : grouped(line.sum)),
+          el('td', { class: line.noKg ? 'error' : null }, line.noKg ? '—' : decimal(line.weight)))))),
+      hint,
+      el('h3', { class: 'sub' }, 'Chegirma'),
+      modes,
+      el('label', null, 'Qiymati', input),
+      totals);
+    draw();
+    return card;
   }
 
   let magnify = 1; // tepadan chizma: 1 — butun chizma ekran eniga sig'adi

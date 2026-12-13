@@ -113,6 +113,21 @@ h2 { margin: 0 0 14px; font-size: 17px; letter-spacing: -0.01em; }
 h3 { margin: 0 0 8px; font-size: 13px; }
 h3.sub { margin-top: 18px; }
 
+summary small { margin-left: 10px; font-weight: 500; color: var(--muted); }
+summary small.error { color: var(--danger); }
+.pricing td:nth-child(n+2), .pricing th:nth-child(n+2) { text-align: right; }
+.totals { margin-top: 16px; border-top: 1px solid var(--line); }
+.totals > div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.totals span { color: var(--muted); }
+.totals .cut b { color: #22a55a; }
+.totals .grand { border-bottom: 0; padding-top: 14px; }
+.totals .grand span { color: var(--text); font-weight: 600; }
+.totals .grand { flex-wrap: wrap; }
+.totals .grand b { font-size: 26px; letter-spacing: -0.02em; white-space: nowrap; }
+.pricing td:nth-child(3) { white-space: nowrap; }
+.pricing .segments { width: 100%; flex-wrap: nowrap; }
+.pricing .segments button { flex: 1 1 auto; padding: 6px 6px; font-size: 13px; white-space: nowrap; }
+
 .card {
   background: var(--card);
   border: 1px solid var(--line);

@@ -1,5 +1,5 @@
 /* Internet bo'lsa yangi versiyani oladi, bo'lmasa keshdan ishlaydi */
-const CACHE = 'apalavka-v15';
+const CACHE = 'apalavka-v17';
 const FILES = ['./', 'index.html', 'style.css', 'calc.js', 'view3d.js', 'app.js','manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', (event) => {
