@@ -43,10 +43,20 @@ test('qoldiq joy ikkinchi yo\'nalishda to\'ldiriladi', () => {
   assert.strictEqual(r.used.get('a'), 3);
 });
 
-test('ozgina qoldiq uchun baland apalavkalar tik terib isrof qilinmaydi', () => {
+test("ochiq joyda taxta emas, apalavka tik qo'yilib to'liq yopiladi", () => {
+  /* 780 = 5 yotiq (750) + 30 taxta emas: 4 yotiq (600) + 3 tik (180) */
   const inv = [panel('a', 60, 150, 100)];
-  const r = calculate([{ type: 'devor', wall1: true, wall2: true, L: 780, H: 60, sides: 1 }], inv);
-  assert.strictEqual(r.used.get('a'), 5); // 5 ta yotiq + 30 sm taxta (13 ta tik emas)
+  const r = calculate([{ type: 'devor', L: 780, H: 60, sides: 1 }], inv);
+  assert.strictEqual(r.missing, 0);
+  assert.strictEqual(r.used.get('a'), 7);
+});
+
+test("70 sm ochiq joyga 60 + taxta emas, 35 + 35 tik", () => {
+  const inv = [panel('a', 60, 120, 20), panel('b', 35, 120, 20)];
+  const r = calculate([{ type: 'devor', L: 70, H: 60, sides: 1 }], inv);
+  assert.deepStrictEqual(widths(r.faces[0]), [35, 35]);
+  assert.strictEqual(r.faces[0].gaps.length, 0);
+  assert.strictEqual(r.used.get('a'), 0);
 });
 
 test('ombor yetmasa qancha yetmasligi aytiladi', () => {
@@ -225,9 +235,23 @@ test("to'ldiruvchi taqalgan uch tomonda turadi", () => {
   for (const face of long(gapWall({ wall1: true }))) assert.strictEqual(face.columns[0].width, 10);
 });
 
-test("ichki burchak uzun devorni to'ldirib ketmaydi", () => {
-  const r = calculate([{ type: 'devor', L: 400, H: 60, sides: 1 }], [panel('k', 10, 60, 100, 'burchak')]);
-  assert.strictEqual(r.used.get('k'), 1);
+test("ichki burchak uzun devorni to'ldirib ketmaydi: bir tomonda bitta", () => {
+  const r = calculate([{ type: 'devor', L: 400, H: 60, t: 40, wall1: true, wall2: true }], [panel('k', 10, 60, 100, 'burchak')]);
+  assert.strictEqual(r.used.get('k'), 2); // ikki tomonga bittadan
+});
+
+test("ichki burchak faqat devorga taqalgan uchda: yopiq yoki ochiq uchda taxta qoladi", () => {
+  const inv = [panel('a', 60, 120, 50), panel('b', 40, 120, 10), panel('t', 0, 120, 10, 'tashqi'), panel('k', 10, 120, 10, 'burchak')];
+  const run = (extra) => calculate([{ type: 'devor', L: 490, H: 60, t: 40, ...extra }], inv);
+  const closed = run({}); // ikkala uchi apalavka va burchak bilan yopiq
+  assert.ok(closed.faces.filter((f) => f.L === 490).every((f) => f.columns.every((c) => !c.filler)));
+  assert.strictEqual(closed.used.get('k'), 0);
+  assert.deepStrictEqual(closed.faces.find((f) => f.L === 490).gaps, [{ w: 10, h: 60 }]);
+  const right = run({ wall2: true }); // o'ng uch devorga taqalgan: burchak shu uchda
+  assert.strictEqual(right.used.get('k'), 2);
+  assert.ok(right.faces.filter((f) => f.L === 490).every((f) => f.columns[f.columns.length - 1].filler));
+  const left = run({ wall1: true });
+  assert.ok(left.faces.filter((f) => f.L === 490).every((f) => f.columns[0].filler));
 });
 
 test("ichki burchaklar bir-biriga ulanmaydi: bir tomonda bittadan", () => {
@@ -238,14 +262,12 @@ test("ichki burchaklar bir-biriga ulanmaydi: bir tomonda bittadan", () => {
   }
 });
 
-test("uy ichida to'ldiruvchi ichki burchak yonida turmaydi", () => {
+test("uyda ichki burchak to'ldiruvchi bo'lmaydi: faqat burchaklarda", () => {
   const inv = [panel('p60', 60, 60, 500), panel('k', 10, 60, 200, 'burchak'), panel('t', 0, 60, 20, 'tashqi')];
   const r = calculate([{ type: 'poydevor', A: 470, B: 600, t: 40, H: 60, ny: 1 }], inv); // oraliq 370 = 6x60 + 10
-  const runs = r.faces.filter((f) => !f.special && f.columns.some((c) => c.filler));
-  assert.ok(runs.length > 0, 'sinov uchun toʻldiruvchili oraliq kerak');
-  for (const face of runs) {
-    assert.ok(!face.columns[0].filler && !face.columns[face.columns.length - 1].filler, `${face.label}: ${widths(face)}`);
-  }
+  assert.ok(r.faces.every((f) => f.columns.every((c) => !c.filler)));
+  const runs = r.faces.filter((f) => !f.special && f.gaps.length);
+  assert.ok(runs.length > 0, "10 sm joy taxta bo'lib qoladi");
   assert.strictEqual(r.hardware.unmatched, 0);
 });
 

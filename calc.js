@@ -6,8 +6,9 @@
  *   - ichki devor tutashgan joyda tashqi tomonga (t + 2c) apalavka;
  *   - qolgan oraliqda devorning ikki tomoniga bir xil apalavkalar ro'baro' qo'yiladi;
  *   - kerakli razmer bo'lmasa kichiklari qo'shiladi, taxta faqat iloji yo'q joyga;
- *   - ortib qolgan ichki burchak 10 sm bo'shliqni taxta o'rniga yopadi, lekin ichki burchak
- *     boshqa ichki burchakka ulanmaydi (bir tomonda bittadan, burchak yonida emas);
+ *   - ortib qolgan ichki burchak 10 sm bo'shliqni faqat apalavka mavjud devorga taqalib
+ *     tugaydigan uchda yopadi; ochiq joyda taxta emas, apalavka tik qo'yilib to'ldiriladi;
+ *     ichki burchak boshqa ichki burchakka ulanmaydi (bir tomonda bittadan);
  *   - yotqizilgan apalavkalar betondan oshadigan qilib ustma-ust terilmaydi.
  */
 (function (root) {
@@ -207,15 +208,11 @@
       }
     }
 
-    /* Betondan baland chiqib turgan apalavka — isrof, shuning uchun jarima */
-    const value = (c) => c.area - c.over * 0.25;
-    let best = candidates.reduce((top, c) => (value(c) > value(top) ? c : top));
-    /* Xuddi shuncha joyni yopadiganlar ichidan eng kam detallisi */
-    for (const c of candidates) {
-      if (c.area !== best.area) continue;
-      const diff = c.pieces - best.pieces || c.fill - best.fill || c.over - best.over;
-      if (diff < 0) best = c;
-    }
+    /*
+     * Ochiq joyda taxta emas, apalavka tik qo'yilib bo'lsa ham to'liq yopiladi (masalan 70 sm ga
+     * 60 + taxta emas, 35 + 35 tik). Shunday variantlardan eng kam detallisi tanlanadi.
+     */
+    const best = candidates.reduce((top, c) => (better(c, top) ? c : top));
     take(stock, best.columns);
     return best.columns;
   }
@@ -247,28 +244,28 @@
   }
 
   /*
-   * Ichki burchak (to'ldiruvchi) boshqa ichki burchakka tegmaydigan joyga qo'yiladi:
-   * erkin uchga (tashqi burchak yoki mavjud devor) yoki ikki apalavka orasiga.
-   * Bunday joy bo'lmasa null.
+   * Ichki burchak to'ldiruvchi sifatida faqat apalavka mavjud devorga taqalib tugaydigan uchda
+   * qo'yiladi (u apalavkani devorga bog'laydi). Ochiq joyda yoki apalavka bilan yopilgan uchda
+   * qo'yilmaydi. Bunday uch bo'lmasa null.
    */
-  function arrange(columns, safe, first) {
+  function arrange(columns, abut) {
     const fillers = columns.filter((c) => c.filler);
     if (!fillers.length) return columns;
     const panels = columns.filter((c) => !c.filler);
-    if (safe[0] && (first || !safe[1])) return fillers.concat(panels);
-    if (safe[1]) return panels.concat(fillers);
-    return panels.length >= 2 ? [panels[0], ...fillers, ...panels.slice(1)] : null;
+    if (abut[1]) return panels.concat(fillers);
+    if (abut[0]) return fillers.concat(panels);
+    return null;
   }
 
   /* Bitta bo'lakni terish. To'ldiruvchiga joy topilmasa, usiz qayta teriladi */
   function fitSegment(segment, panels, fillers, stock) {
-    const { L, H, mayExceed, orientation, safe = [false, false], fillerFirst } = segment;
-    for (const list of [panels.concat(mayExceed ? fillers : []), panels]) {
+    const { L, H, mayExceed, orientation, abut = [false, false] } = segment;
+    for (const list of [panels.concat(mayExceed && (abut[0] || abut[1]) ? fillers : []), panels]) {
       const trial = new Map(stock);
       const fitted = segment.sides.length === 2
         ? fitPair(segment, list, trial)
         : [fitFace(L, H, list, trial, mayExceed, orientation)];
-      const placed = fitted.map((columns) => arrange(columns, safe, fillerFirst));
+      const placed = fitted.map((columns) => arrange(columns, abut));
       if (placed.every(Boolean)) {
         trial.forEach((qty, id) => stock.set(id, qty));
         return placed;
@@ -450,7 +447,6 @@
             runs.push({
               axis, a, b, neg: v.side(k), pos: v.side(k + 1), t: v.size[k],
               outsideNeg: outsideAt(k - 1), outsidePos: outsideAt(k + 1),
-              safe: [trimA === 0, trimB === 0], // uchi erkin: ichki burchak yonida emas
             });
           }
         }
@@ -484,7 +480,7 @@
           const cornerA = from === edge.a && edge.endA === 1;
           const cornerB = start === edge.b && edge.endB === 1;
           const kind = cornerA && cornerB ? 'devor uchi' : cornerA || cornerB ? "burchak bo'lagi" : "tutashuv bo'lagi";
-          specials.push({ axis: edge.axis, n: edge.n, fixed: edge.fixed, a: from, b: start, kind, safe: [cornerA, cornerB] });
+          specials.push({ axis: edge.axis, n: edge.n, fixed: edge.fixed, a: from, b: start, kind });
         }
         from = Math.max(from, end);
       }
@@ -576,7 +572,7 @@
           : at(0, `${label} (eni)`, fixed, from, 0, 1, n, 0));
 
         for (const piece of found.specials) {
-          segment(piece.b - piece.a, H, [side(piece.axis, piece.n, piece.fixed, piece.a, piece.kind)], { special: true, safe: piece.safe });
+          segment(piece.b - piece.a, H, [side(piece.axis, piece.n, piece.fixed, piece.a, piece.kind)], { special: true });
         }
         for (const run of found.runs) {
           /* Ikki tomoni ham ochiq maydonga qaragan devor (Г, П): oddiygina 1- va 2-tomon */
@@ -586,7 +582,7 @@
           segment(run.b - run.a, H, [
             side(run.axis, -1, run.neg, run.a, label(run.outsideNeg, true)),
             side(run.axis, 1, run.pos, run.a, label(run.outsidePos, false)),
-          ], { safe: run.safe, fillerFirst: run.abutA && !run.abutB });
+          ], { abut: [run.abutA, run.abutB] });
         }
         for (const corner of found.outer) outer.push({ kind: 'tashqi', part: index, unit: 0, H, ...corner });
         for (const corner of found.inner) inner.push({ kind: 'ichki', part: index, unit: 0, H, size: c, ...corner });
@@ -650,14 +646,14 @@
         for (let unit = 0; unit < count; unit++) {
           const sides = [at(unit, 'devor, 1-tomon', -L / 2, thickness / 2, 1, 0, 0, 1)];
           if (twoSided) sides.push(at(unit, 'devor, 2-tomon', -L / 2, thickness / 2 - thickness, 1, 0, 0, -1));
-          segment(L, H, sides, { safe: [true, true], fillerFirst: abuts[0] && !abuts[1] });
+          segment(L, H, sides, { abut: twoSided ? abuts : [false, false] });
 
           closed.forEach((yes, end) => {
             if (!yes) return;
             const sx = end ? 1 : -1;
             const x = (sx * L) / 2;
             const label = `devor uchi (${end ? "o'ng" : 'chap'})`;
-            segment(thickness, H, [at(unit, label, x, -thickness / 2, 0, 1, sx, 0)], { special: true, safe: [true, true] });
+            segment(thickness, H, [at(unit, label, x, -thickness / 2, 0, 1, sx, 0)], { special: true });
             for (const sz of [-1, 1]) {
               outer.push({ kind: 'tashqi', part: index, unit, H, x, z: sz < 0 ? -thickness / 2 : thickness / 2, sx, sz });
             }
@@ -669,9 +665,8 @@
         if (!need(a, b, H)) return errors.push(`${name}: kolonna tomonlari va balandligini kiriting`);
         const count = part.count || 1;
         for (let unit = 0; unit < count; unit++) {
-          const free = { safe: [true, true] };
-          segment(a, H, [at(unit, `kolonna ${a} sm tomoni`, -a / 2, b / 2, 1, 0, 0, 1), at(unit, `kolonna ${a} sm tomoni`, -a / 2, -b / 2, 1, 0, 0, -1)], free);
-          segment(b, H, [at(unit, `kolonna ${b} sm tomoni`, a / 2, -b / 2, 0, 1, 1, 0), at(unit, `kolonna ${b} sm tomoni`, -a / 2, -b / 2, 0, 1, -1, 0)], free);
+          segment(a, H, [at(unit, `kolonna ${a} sm tomoni`, -a / 2, b / 2, 1, 0, 0, 1), at(unit, `kolonna ${a} sm tomoni`, -a / 2, -b / 2, 1, 0, 0, -1)]);
+          segment(b, H, [at(unit, `kolonna ${b} sm tomoni`, a / 2, -b / 2, 0, 1, 1, 0), at(unit, `kolonna ${b} sm tomoni`, -a / 2, -b / 2, 0, 1, -1, 0)]);
           outerCorners(unit, a, b, H);
         }
         shapes.push({ part: index, type: part.type, a, b, H, count });

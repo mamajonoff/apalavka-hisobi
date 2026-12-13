@@ -19,7 +19,9 @@ Hisobdan keyin terilgan holat 3D da chiqadi: surib aylantiriladi, ikki barmoq yo
 Bir xil joyni yopadigan variantlardan eng kam detallisi tanlanadi (masalan 70 sm ga 40 + 30, uchta detal emas).
 
 ## 10 sm bo'shliq
-Burchaklarga ketganidan ortib qolgan ichki burchak taxta o'rniga to'ldiruvchi bo'ladi. Ichki burchak boshqa ichki burchakka ulanmaydi: bir tomonda bitta, burchak yonida emas. Monolitda ishlatilmaydi.
+Burchaklarga ketganidan ortib qolgan ichki burchak 10 sm joyni faqat apalavka **mavjud devorga taqalib tugaydigan** uchda yopadi. Ochiq joyda yoki apalavka bilan yopilgan uchda qo'yilmaydi. Ichki burchak boshqa ichki burchakka ulanmaydi: bir tomonda bitta. Monolitda ishlatilmaydi.
+
+Ochiq joyda taxta o'rniga apalavka tik qo'yilib to'ldiriladi: masalan 70 sm ga 60 + taxta emas, 35 + 35 tik.
 
 ## Yotqizib terish
 Balandlikka aniq teng chiqsa (60, yoki 40 + 20) yoki bitta apalavkaning o'zi yetsa yotqiziladi. 40 + 40 = 80 qilib oshirib terilmaydi — bunday holda tik qo'yiladi.
