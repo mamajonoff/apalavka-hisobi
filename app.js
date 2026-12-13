@@ -73,7 +73,47 @@
 
   /* ---------- Ombor ---------- */
 
-  function renderStock() {
+  /* Doimiy tovarlar: [eni, balandligi/uzunligi]. Burchak va tortqida eni 0 (yoki tomoni) */
+  const CATALOG = [
+    { title: 'Apalavka', kind: 'panel', items: [[20, 120], [30, 120], [25, 120], [35, 120], [40, 120], [45, 120], [50, 120], [60, 120], [40, 150]] },
+    { title: 'Ichki burchak', kind: 'burchak', items: [[10, 120], [15, 120]] },
+    { title: 'Tashqi burchak', kind: 'tashqi', items: [[0, 120], [0, 240], [0, 270], [0, 300]] },
+    { title: 'Tortqi', kind: 'tortqi', items: [15, 20, 25, 30, 40, 50, 60, 70, 80, 90, 100, 110].map((length) => [0, length]) },
+  ];
+
+  const findItem = (kind, w, h) => state.inventory.find((i) => i.kind === kind && i.w === w && i.h === h);
+
+  /* Doimiy tovarlar jadvali: faqat sonini yozasiz, ro'yxat avtomatik to'ladi */
+  function renderCatalog() {
+    const card = el('div', { class: 'card' },
+      el('h2', null, 'Doimiy tovarlar'),
+      el('p', { class: 'hint' }, "Omboringizdagi sonini yozing. Yo'qlarini bo'sh qoldiring."),
+      CATALOG.flatMap((group) => [
+        el('h3', { class: 'sub' }, group.title),
+        el('div', { class: 'catalog' }, group.items.map(([w, h]) => {
+          const item = { kind: group.kind, w, h };
+          const label = group.kind === 'panel' ? `${w}×${h}` : group.kind === 'burchak' ? `${w}×${w}, bal. ${h}` : `${h} sm`;
+          return el('label', null, label,
+            el('input', {
+              inputmode: 'numeric', placeholder: '0', value: (findItem(group.kind, w, h) || {}).qty || '',
+              'aria-label': `${group.title} ${label}: soni`,
+              onchange: (e) => {
+                const qty = toNumber(e.target.value);
+                const valid = e.target.value.trim() === '' || (Number.isInteger(qty) && qty >= 0);
+                const found = findItem(group.kind, w, h);
+                if (!valid) { e.target.value = (found || {}).qty || ''; return; }
+                if (found) found.qty = qty || 0;
+                else if (qty > 0) state.inventory.push({ id: newId(), ...item, qty });
+                save(); renderStock({ keepCatalog: true }); clearResult();
+              },
+            }));
+        })),
+      ]));
+    $('#catalog').replaceChildren(card);
+  }
+
+  function renderStock(options = {}) {
+    if (!options.keepCatalog) renderCatalog();
     const box = $('#stock');
     box.replaceChildren();
     $('#empty-stock').hidden = state.inventory.length > 0;
@@ -93,7 +133,7 @@
             class: 'qty', inputmode: 'numeric', value: item.qty, 'aria-label': `${itemName(item)} soni`,
             onchange: (e) => {
               const qty = toNumber(e.target.value);
-              if (Number.isInteger(qty) && qty >= 0) { item.qty = qty; save(); clearResult(); }
+              if (Number.isInteger(qty) && qty >= 0) { item.qty = qty; save(); clearResult(); renderCatalog(); }
               else e.target.value = item.qty;
             },
           })),

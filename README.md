@@ -7,7 +7,7 @@ Obyekt o'lchamiga qarab, ombordagi apalavkalardan qaysi razmerdan nechta ketishi
 ## Ishlatish
 Saytni oching yoki kompyuterda `index.html` faylini ikki marta bosing. Telefonda brauzer menyusidan "Bosh ekranga qo'shish" ni tanlasangiz, ilova kabi o'rnatiladi va internetsiz ham ishlaydi.
 
-1. **Omborim** — o'zingizdagi apalavkalarni kiriting (eni, balandligi, soni).
+1. **Omborim** — "Doimiy tovarlar" jadvaliga o'zingizdagi sonlarni yozing. Boshqa razmer bo'lsa, pastdagi shakldan qo'shing.
 2. **Hisoblash** — ish qo'shing (chizma bo'yicha uy, devor, kolonna, monolit), o'lchamlarni yozing, "Hisoblash"ni bosing.
 
 Ma'lumot har bir brauzer va qurilmada alohida saqlanadi (sayt va kompyuterdagi fayl ham alohida). Bir qurilmadan ikkinchisiga o'tkazish uchun "Zaxira nusxa olish" va "Nusxadan tiklash" tugmalaridan foydalaning.

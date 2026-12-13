@@ -274,6 +274,10 @@ td.error { font-weight: 600; }
 .bar { height: 8px; margin-bottom: 6px; border-radius: 99px; background: var(--soft); overflow: hidden; }
 .bar i { display: block; height: 100%; background: #22a55a; border-radius: 99px; }
 
+.catalog { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; }
+.catalog label { font-size: 13px; font-weight: 600; color: var(--text); }
+.catalog input { text-align: center; font-weight: 600; }
+
 .swatch { display: inline-block; width: 13px; height: 13px; margin-right: 8px; border-radius: 4px; vertical-align: -2px; }
 
 /* ---------- Qo'lda terish ---------- */
