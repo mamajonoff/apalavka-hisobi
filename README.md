@@ -1,0 +1,56 @@
+# Apalavka hisobi
+
+Obyekt o'lchamiga qarab, ombordagi apalavkalardan qaysi razmerdan nechta ketishini hisoblaydi.
+
+## Ishlatish
+Kompyuterda `index.html` faylini ikki marta bosib oching. Internet va o'rnatish kerak emas.
+
+1. **Omborim** — o'zingizdagi apalavkalarni kiriting (eni, balandligi, soni).
+2. **Hisoblash** — ish qo'shing (chizma bo'yicha uy, devor, kolonna, monolit), o'lchamlarni yozing, "Hisoblash"ni bosing.
+
+Ma'lumot brauzerning o'zida saqlanadi. Brauzer tozalansa yo'qoladi, shuning uchun "Zaxira nusxa olish" tugmasidan foydalaning.
+
+## 3D ko'rinish
+Hisobdan keyin terilgan holat 3D da chiqadi: surib aylantiriladi, ikki barmoq yoki g'ildirak bilan kattalashtiriladi. Har razmer o'z rangida va ustiga yozilgan holda chiqadi, tepasida har biridan nechta tushgani sanaladi. "Asl ko'rinish" tugmasi haqiqiy ranglarga qaytaradi.
+
+## Eng kam sarf
+Bir xil joyni yopadigan variantlardan eng kam detallisi tanlanadi (masalan 70 sm ga 40 + 30, uchta detal emas).
+
+## 10 sm bo'shliq
+Burchaklarga ketganidan ortib qolgan ichki burchak taxta o'rniga to'ldiruvchi bo'ladi. Ichki burchak boshqa ichki burchakka ulanmaydi: bir tomonda bitta, burchak yonida emas. Monolitda ishlatilmaydi.
+
+## Yotqizib terish
+Balandlikka aniq teng chiqsa (60, yoki 40 + 20) yoki bitta apalavkaning o'zi yetsa yotqiziladi. 40 + 40 = 80 qilib oshirib terilmaydi — bunday holda tik qo'yiladi.
+
+## To'g'ri devor
+Har bir uchi alohida belgilanadi: **Yopiladi** — devor qalinligidagi apalavka va 2 ta tashqi burchak; **Devorga taqaladi** — hech narsa qo'yilmaydi. Uchlar faqat ikki tomonli devorda hisoblanadi.
+
+## Chizma bo'yicha uy
+Г, П va boshqa shakldagi uylar uchun. Chapdan o'ngga va tepadan pastga xonalarning ichki o'lchamlari hamda devor qalinliklari kiritiladi, rejada qaysi katakda xona borligi belgilanadi. Ikki xona orasidagi devorni bosib olib tashlash mumkin.
+
+## Qo'lda terish
+Hisobdan keyin "Qo'lda terish" oynasida tomonni tanlang yoki tepadan chizmada apalavkani bosing. Uni boshqasiga almashtirish, surish, olib tashlash va qo'shish mumkin. Qo'lda terilgani saqlanadi, ombordan avval ayriladi, qolgan tomonlar avtomatik teriladi. Ombordagidan ko'p qo'yilsa "yetmaydi" deb ko'rsatiladi.
+
+## Uyda terish tartibi
+- Tashqi burchakda tashqi tomonga ikkala yoqqa **devor qalinligi + 10** (40 devorda 50, 30 devorda 40).
+- Ichki devor tutashgan joyda tashqi tomonga **devor qalinligi + 20** (40 devorda 60, 30 devorda 50).
+- Qolgan oraliqda devorning ikki tomoniga bir xil apalavkalar ro'baro' qo'yiladi.
+- Kerakli razmer tugasa kichiklari qo'shiladi, taxta faqat iloji yo'q joyga. Ikki tomon har doim bir xil enda teriladi, chunki tortqi chokdan o'tadi.
+- Ichki burchak o'lchami ombordagi eng kichik ichki burchakdan olinadi (kiritilmagan bo'lsa 10).
+
+## Hisoblash qoidalari
+- Tashqi burchak kolonnaning 4 burchagiga va uyning tashqi burchaklariga qo'yiladi. U apalavkalarni tutib turadi, o'lchamdan joy olmaydi. Balandligi yetmasa ustma-ust ulanadi.
+- Apalavka tomon uzunligidan oshib ketmaydi; qolgan joy taxta bilan yopiladi deb ko'rsatiladi.
+- Devor balandligida apalavka betondan baland chiqishi mumkin, plitada chiqmaydi.
+- Ichki burchak uyning har bir ichki burchagiga qo'yiladi; yetmasa dastur aytadi.
+- **Shtir va pona:** yonma-yon, burchak bilan va ustma-ust choklarga. **Tortqi:** uy va ikki tomonli devorda, qarama-qarshi choklarga; uzunligi devor qalinligiga teng.
+- Bitta chokka nechta ketishi "Omborim" bo'limidagi jadvaldan o'zgartiriladi (120 sm tik chok: 7 shtir, 3 tortqi; 60 sm chok: 3 shtir; qolgani taxmin).
+- Kolonna va monolitda tortqi, monolitda shtir hisoblanmaydi. Tirgaklar hisoblanmaydi.
+- Natija eng yaxshi variantga yaqin, lekin har doim ham mutlaq eng yaxshisi emas (ayniqsa ombor yetmay qolganda).
+
+## Fayllar
+- `calc.js` — hisoblash mantiqi
+- `app.js`, `index.html`, `style.css` — interfeys
+- `manifest.webmanifest`, `sw.js` — saytga joylanganda telefonga o'rnatish uchun
+- `view3d.js` — 3D ko'rinish (tashqi kutubxonasiz)
+- Test: `node --test test/calc.test.js test/view3d.test.js test/plan.test.js`

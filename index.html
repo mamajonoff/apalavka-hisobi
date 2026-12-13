@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="uz">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Apalavka hisobi</title>
+  <meta name="theme-color" content="#151b26">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon-192.png">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div class="bar-inner">
+      <div class="brand">
+        <img src="icon-192.png" alt="" width="40" height="40">
+        <div>
+          <h1>Apalavka hisobi</h1>
+          <p>Qolip kalkulyatori</p>
+        </div>
+      </div>
+      <nav>
+        <button type="button" data-tab="hisob" class="active">Hisoblash</button>
+        <button type="button" data-tab="ombor">Omborim</button>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section id="hisob">
+      <p id="empty-stock" class="notice card" hidden>Avval <b>Omborim</b> bo'limida o'zingizdagi apalavkalarni kiriting.</p>
+      <div id="parts"></div>
+
+      <div class="add-parts">
+        <span>Ish qo'shish</span>
+        <button type="button" data-add="reja">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v10h-8v6H3zM11 4v10M3 14h10"/></svg>
+          Chizma bo'yicha uy
+        </button>
+        <button type="button" data-add="devor">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 8h20v8H2zM8 8v8M14 8v8"/></svg>
+          Devor
+        </button>
+        <button type="button" data-add="kolonna">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8v18H8zM8 9h8M8 15h8"/></svg>
+          Kolonna
+        </button>
+        <button type="button" data-add="plita">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 10l10-5 10 5-10 5zM2 10v4l10 5 10-5v-4M12 15v4"/></svg>
+          Monolit
+        </button>
+      </div>
+
+      <button type="button" id="calculate" class="primary">Hisoblash</button>
+      <div id="result" aria-live="polite"></div>
+    </section>
+
+    <section id="ombor" hidden>
+      <form id="add-item" class="card">
+        <h2>Omborga qo'shish</h2>
+        <div class="fields">
+          <label>Turi
+            <select name="kind">
+              <option value="panel">Oddiy apalavka</option>
+              <option value="tashqi">Tashqi burchak</option>
+              <option value="burchak">Ichki burchak</option>
+              <option value="tortqi">Tortqi</option>
+              <option value="shtir">Shtir va pona</option>
+            </select>
+          </label>
+          <label id="w-field"><span id="w-label">Eni (sm)</span><input name="w" inputmode="numeric" required></label>
+          <label id="h-field"><span id="h-label">Balandligi (sm)</span><input name="h" inputmode="numeric" required></label>
+          <label>Soni (dona)<input name="qty" inputmode="numeric" required></label>
+        </div>
+        <button type="submit" class="primary">Qo'shish</button>
+        <p id="item-error" class="error" hidden></p>
+      </form>
+
+      <div id="stock"></div>
+      <div id="joints"></div>
+      <datalist id="tie-sizes"></datalist>
+
+      <div class="tools">
+        <button type="button" id="export">Zaxira nusxa olish</button>
+        <label class="button">Nusxadan tiklash<input type="file" id="import" accept=".json,application/json" hidden></label>
+      </div>
+    </section>
+  </main>
+
+  <script src="calc.js"></script>
+  <script src="view3d.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

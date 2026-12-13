@@ -1,0 +1,794 @@
+/*
+ * Apalavka hisoblash mantiqi. Barcha ichki o'lchamlar santimetrda.
+ *
+ * Uy poydevorida terish tartibi (c — ichki burchak, odatda 10; t — devor qalinligi):
+ *   - tashqi burchakda tashqi tomonga ikkala yoqqa (t + c) apalavka;
+ *   - ichki devor tutashgan joyda tashqi tomonga (t + 2c) apalavka;
+ *   - qolgan oraliqda devorning ikki tomoniga bir xil apalavkalar ro'baro' qo'yiladi;
+ *   - kerakli razmer bo'lmasa kichiklari qo'shiladi, taxta faqat iloji yo'q joyga;
+ *   - ortib qolgan ichki burchak 10 sm bo'shliqni taxta o'rniga yopadi, lekin ichki burchak
+ *     boshqa ichki burchakka ulanmaydi (bir tomonda bittadan, burchak yonida emas);
+ *   - yotqizilgan apalavkalar betondan oshadigan qilib ustma-ust terilmaydi.
+ */
+(function (root) {
+  'use strict';
+
+  const UNLIMITED = 1e6;
+  const MAX_FILLERS = 1; // ichki burchaklar bir-biriga ulanmaydi: bir tomonda bitta
+  const DEFAULT_INNER = 10;
+  const DEFAULT_WALL = 20; // devor qalinligi kiritilmaganda chizma uchun
+  /* Mavjud tortqi uzunliklari: devor qalinligi bilan bir xil */
+  const TIE_SIZES = [15, 20, 25, 30, 35, 40, 50, 60, 70, 80, 90, 100, 110, 120];
+  /* Chok uzunligiga qarab dona soni. 60 va 120 (shtir) hamda 120 (tortqi) aniq, qolgani taxmin */
+  const defaultPins = (length) => Math.max(2, Math.round(length / 15) - 1);
+  const defaultTies = (length) => Math.max(1, Math.round(length / 40));
+
+  function gcd(a, b) {
+    while (b) [a, b] = [b, a % b];
+    return a;
+  }
+
+  /*
+   * Bitta ustun: berilgan balandliklardan (eni bir xil) ustma-ust terish.
+   * Devorda beton balandligidan oshsa bo'ladi (eng kam oshiq), plitada oshmaydi.
+   */
+  function bestStack(options, target, mayExceed) {
+    const maxH = Math.max(...options.map((o) => o.h));
+    const cap = mayExceed ? target + maxH : target;
+    const dp = new Array(cap + 1).fill(null);
+    dp[0] = [];
+
+    for (const o of options) {
+      const limit = Math.min(o.qty, Math.ceil(cap / o.h));
+      for (let i = 0; i < limit; i++) {
+        for (let s = cap; s >= o.h; s--) {
+          const prev = dp[s - o.h];
+          if (prev && (!dp[s] || prev.length + 1 < dp[s].length)) {
+            dp[s] = prev.concat(o);
+          }
+        }
+      }
+    }
+
+    if (mayExceed) {
+      for (let s = target; s <= cap; s++) if (dp[s]) return { height: s, pieces: dp[s] };
+    }
+    for (let s = Math.min(target, cap); s > 0; s--) if (dp[s]) return { height: s, pieces: dp[s] };
+    return null;
+  }
+
+  /*
+   * Yotqizilgan apalavkalar: balandlikka aniq teng terish (masalan 40 + 20 = 60) yoki bitta o'zi
+   * yetadigan apalavka. 40 + 40 = 80 kabi oshirib terilmaydi. partial: kam chiqishga ruxsat.
+   */
+  function lyingStack(options, H, partial) {
+    const under = bestStack(options, H, false);
+    if (under && under.height === H) return under;
+    const single = options.filter((o) => o.h >= H).sort((a, b) => a.h - b.h)[0];
+    if (single) return { height: single.h, pieces: [single] };
+    return partial ? under : null;
+  }
+
+  /* Shu en uchun ombordan ketma-ket nechta ustun yig'ish mumkin */
+  function buildColumns(width, options, L, H, mayExceed, partial) {
+    const left = options.map((o) => ({ ...o }));
+    const columns = [];
+    const filler = Boolean(options[0].filler);
+    const maxColumns = Math.min(Math.floor(L / width), filler ? MAX_FILLERS : Infinity);
+
+    let stack = null;
+    /* Oldingi terish hali ham omborda bo'lsa, qayta hisoblamaymiz */
+    const stillAvailable = () => stack.pieces.every((p) => stack.pieces.filter((q) => q === p).length <= p.qty);
+
+    while (columns.length < maxColumns) {
+      if (!stack || !stillAvailable()) {
+        const avail = left.filter((o) => o.qty > 0);
+        const lying = mayExceed && avail.length && avail[0].turned;
+        stack = !avail.length ? null : lying ? lyingStack(avail, H, partial) : bestStack(avail, H, mayExceed);
+        if (!stack) break;
+      }
+      for (const piece of stack.pieces) piece.qty--;
+      columns.push({
+        width,
+        height: stack.height,
+        filler,
+        pieces: stack.pieces.map((p) => ({ id: p.id, h: p.h, turned: p.turned, filler })),
+      });
+    }
+    return columns;
+  }
+
+  function better(a, b) {
+    if (a.area !== b.area) return a.area > b.area;
+    if (a.pieces !== b.pieces) return a.pieces < b.pieces; // eng kam detal
+    if (a.fill !== b.fill) return a.fill < b.fill; // teng bo'lsa haqiqiy apalavka afzal
+    return a.over < b.over;
+  }
+
+  /* L uzunlikni ustunlar bilan bitta yo'nalishda to'ldirish */
+  function fitOneWay(L, H, panels, stock, mayExceed, turned, partial) {
+    const groups = new Map();
+    for (const p of panels) {
+      const qty = stock.get(p.id) || 0;
+      const lying = turned && !p.filler; // ichki burchak doim tik turadi
+      const w = lying ? p.h : p.w;
+      const h = lying ? p.w : p.h;
+      if (qty <= 0 || w > L) continue;
+      const key = `${w}|${Boolean(p.filler)}`;
+      if (!groups.has(key)) groups.set(key, { width: w, options: [] });
+      groups.get(key).options.push({ id: p.id, h, qty, turned: lying, filler: p.filler });
+    }
+    if (!groups.size) return [];
+
+    const sorted = [...groups.values()].sort((a, b) => b.width - a.width);
+    const step = sorted.map((g) => g.width).reduce(gcd);
+    const N = Math.floor(L / step);
+    let best = new Array(N + 1).fill(null);
+    best[0] = { area: 0, fill: 0, fillers: 0, pieces: 0, over: 0, chain: null };
+
+    for (const { width, options } of sorted) {
+      const columns = buildColumns(width, options, L, H, mayExceed, partial);
+      const next = best.slice();
+      const span = width / step;
+
+      for (let x = 0; x <= N; x++) {
+        if (!best[x]) continue;
+        let { area, fill, fillers, pieces, over } = best[x];
+        for (let k = 1; k <= columns.length && x + k * span <= N; k++) {
+          const c = columns[k - 1];
+          area += width * Math.min(c.height, H);
+          pieces += c.pieces.length;
+          if (c.filler) {
+            fill += c.pieces.length;
+            fillers++;
+            if (fillers > MAX_FILLERS) break; // qaysi o'lchamda bo'lmasin, bitta
+          }
+          over += width * Math.max(0, c.height - H);
+          const candidate = { area, fill, fillers, pieces, over, chain: { columns, k, prev: best[x].chain } };
+          const y = x + k * span;
+          if (!next[y] || better(candidate, next[y])) next[y] = candidate;
+        }
+      }
+      best = next;
+    }
+
+    let top = best[0];
+    for (const b of best) if (b && better(b, top)) top = b;
+
+    const result = [];
+    for (let node = top.chain; node; node = node.prev) result.push(...node.columns.slice(0, node.k));
+    return result.sort((a, b) => b.width - a.width || b.height - a.height);
+  }
+
+  function take(stock, columns) {
+    for (const c of columns) for (const p of c.pieces) stock.set(p.id, stock.get(p.id) - 1);
+  }
+
+  function score(columns, H) {
+    const s = { area: 0, fill: 0, pieces: 0, over: 0 };
+    for (const c of columns) {
+      if (c.filler) s.fill += c.pieces.length;
+      s.area += c.width * Math.min(c.height, H);
+      s.pieces += c.pieces.length;
+      s.over += c.width * Math.max(0, c.height - H);
+    }
+    return s;
+  }
+
+  const widthOf = (columns) => columns.reduce((sum, c) => sum + c.width, 0);
+  /* To'ldiruvchi allaqachon qo'yilgan bo'lsa, davomida yana qo'shilmaydi */
+  const allowed = (panels, columns) => (columns.some((c) => c.filler) ? panels.filter((p) => !p.filler) : panels);
+
+  /*
+   * Bitta tomonni (L x H) yopish. orientation: 'tik' | 'yotiq' | 'avto'.
+   * 'avto' rejimida bir yo'nalishda terib, qolgan joy ikkinchisida to'ldiriladi. Birinchi
+   * yo'nalishning oxirgi ustunlari olib tashlab ham ko'riladi: shunda eng kam detalli variant topiladi.
+   */
+  function fitFace(L, H, panels, stock, mayExceed, orientation) {
+    /* "Faqat yotqizib" tanlangandagina ustida bo'sh joy qolishi mumkin */
+    const partial = orientation === 'yotiq';
+    const way = (length, list, from, turned) => fitOneWay(length, H, list, from, mayExceed, turned, partial);
+    const candidates = [];
+    const add = (columns) => candidates.push({ columns, ...score(columns, H) });
+
+    if (orientation !== 'yotiq') add(way(L, panels, stock, false));
+    if (orientation !== 'tik') add(way(L, panels, stock, true));
+    if (orientation !== 'tik' && orientation !== 'yotiq') {
+      /* To'ldiruvchi faqat oxirgi bosqichda: aks holda qolgan joy noqulay bo'linib qoladi */
+      const real = panels.filter((p) => !p.filler);
+      for (const turned of [true, false]) {
+        const first = way(L, real, stock, turned);
+        for (let drop = 0; drop <= Math.min(3, first.length - 1); drop++) {
+          const kept = first.slice(0, first.length - drop);
+          const local = new Map(stock);
+          take(local, kept);
+          add(kept.concat(way(L - widthOf(kept), panels, local, !turned)));
+        }
+      }
+    }
+
+    /* Betondan baland chiqib turgan apalavka — isrof, shuning uchun jarima */
+    const value = (c) => c.area - c.over * 0.25;
+    let best = candidates.reduce((top, c) => (value(c) > value(top) ? c : top));
+    /* Xuddi shuncha joyni yopadiganlar ichidan eng kam detallisi */
+    for (const c of candidates) {
+      if (c.area !== best.area) continue;
+      const diff = c.pieces - best.pieces || c.fill - best.fill || c.over - best.over;
+      if (diff < 0) best = c;
+    }
+    take(stock, best.columns);
+    return best.columns;
+  }
+
+  /*
+   * Devorning ikki tomonini ro'baro' terish: choklardan tortqi o'tishi uchun ikkala tomonda
+   * apalavka enlari bir xil bo'lishi shart. Buning iloji bo'lmagan joyga taxta qo'yiladi.
+   */
+  function fitPair(segment, panels, stock) {
+    const { L, H, mayExceed, orientation } = segment;
+    const fit = (length, from, list = panels) => fitFace(length, H, list, from, mayExceed, orientation);
+
+    const half = new Map([...stock].map(([id, qty]) => [id, Math.floor(qty / 2)]));
+    const shared = fit(L, half);
+    take(stock, shared);
+    take(stock, shared);
+
+    /* Toq qolgan donalar: eni bir xil, balandligi har xil bo'lsa ham juft bo'la oladi */
+    const rest = L - widthOf(shared);
+    if (rest > 0) {
+      const trial = new Map(stock);
+      const [first, second] = [fit(rest, trial, allowed(panels, shared)), fit(rest, trial, allowed(panels, shared))];
+      if (first.map((c) => c.width).join() === second.map((c) => c.width).join()) {
+        trial.forEach((qty, id) => stock.set(id, qty));
+        return [shared.concat(first), shared.concat(second)];
+      }
+    }
+    return [shared, shared];
+  }
+
+  /*
+   * Ichki burchak (to'ldiruvchi) boshqa ichki burchakka tegmaydigan joyga qo'yiladi:
+   * erkin uchga (tashqi burchak yoki mavjud devor) yoki ikki apalavka orasiga.
+   * Bunday joy bo'lmasa null.
+   */
+  function arrange(columns, safe, first) {
+    const fillers = columns.filter((c) => c.filler);
+    if (!fillers.length) return columns;
+    const panels = columns.filter((c) => !c.filler);
+    if (safe[0] && (first || !safe[1])) return fillers.concat(panels);
+    if (safe[1]) return panels.concat(fillers);
+    return panels.length >= 2 ? [panels[0], ...fillers, ...panels.slice(1)] : null;
+  }
+
+  /* Bitta bo'lakni terish. To'ldiruvchiga joy topilmasa, usiz qayta teriladi */
+  function fitSegment(segment, panels, fillers, stock) {
+    const { L, H, mayExceed, orientation, safe = [false, false], fillerFirst } = segment;
+    for (const list of [panels.concat(mayExceed ? fillers : []), panels]) {
+      const trial = new Map(stock);
+      const fitted = segment.sides.length === 2
+        ? fitPair(segment, list, trial)
+        : [fitFace(L, H, list, trial, mayExceed, orientation)];
+      const placed = fitted.map((columns) => arrange(columns, safe, fillerFirst));
+      if (placed.every(Boolean)) {
+        trial.forEach((qty, id) => stock.set(id, qty));
+        return placed;
+      }
+    }
+    return null; // panels bilan terishda to'ldiruvchi bo'lmaydi, bu yerga yetib kelinmaydi
+  }
+
+  /* Tomonning doimiy belgisi: qo'lda terilgan variant shu bo'yicha saqlanadi */
+  const faceKey = ({ unit, x, z, ux, nx, nz }, L, H) => [unit, x, z, ux, nx, nz, L, H].join(':');
+
+  /* Qo'lda terilgan tomon: [[{id, turned}, ...ustma-ust], ...chapdan o'ngga] */
+  function handColumns(spec, items) {
+    if (!spec || !spec.every((column) => column.length && column.every((p) => items.has(p.id)))) return null;
+    return spec.map((column) => {
+      const pieces = column.map(({ id, turned }) => {
+        const item = items.get(id);
+        const filler = item.kind === 'burchak';
+        const lying = Boolean(turned) && !filler;
+        return { id, w: lying ? item.h : item.w, h: lying ? item.w : item.h, turned: lying, filler };
+      });
+      return {
+        width: pieces[0].w,
+        height: pieces.reduce((sum, p) => sum + p.h, 0),
+        filler: pieces[0].filler,
+        pieces: pieces.map(({ id, h, turned, filler }) => ({ id, h, turned, filler })),
+      };
+    });
+  }
+
+  /* Burchak elementlarini balandlik bo'yicha ustma-ust terish */
+  function takeCorner(items, position, stock) {
+    const options = items
+      .filter((c) => stock.get(c.id) > 0)
+      .map((c) => ({ id: c.id, h: c.h, qty: stock.get(c.id) }));
+    const stack = options.length ? bestStack(options, position.H, true) : null;
+    if (!stack) return { ...position, height: 0, pieces: [] };
+    for (const p of stack.pieces) stock.set(p.id, stock.get(p.id) - 1);
+    return { ...position, height: stack.height, pieces: stack.pieces.map((p) => ({ id: p.id, h: p.h })) };
+  }
+
+  /*
+   * Uy rejasi — xonalar va devorlar to'ri. cols/rows: xonalarning ichki o'lchamlari,
+   * vw/hw: ular orasidagi devor qalinliklari, cells: qaysi katakda xona bor,
+   * open: olib tashlangan devorlar ('v:qator:chiziq' yoki 'h:chiziq:ustun').
+   * Mayda to'rda juft indeks — devor tasmasi, toq indeks — xona tasmasi.
+   */
+  function planGrid(plan) {
+    const { cols, vw, rows, hw, cells, open = [] } = plan;
+    const strips = (rooms, walls) => walls.flatMap((wall, i) => (i < rooms.length ? [wall, rooms[i]] : [wall]));
+    const widths = strips(cols, vw);
+    const heights = strips(rows, hw);
+    const edges = (list) => list.reduce((sums, size) => sums.concat(sums[sums.length - 1] + size), [0]);
+    const room = (r, c) => Boolean(cells[r] && cells[r][c]);
+    const removed = new Set(open);
+
+    const wall = (j, i) => {
+      if (j < 0 || i < 0 || j >= heights.length || i >= widths.length) return false;
+      let a = false;
+      let b = false;
+      let key = '';
+      if (i % 2 === 0 && j % 2 === 1) {
+        a = room((j - 1) / 2, i / 2 - 1);
+        b = room((j - 1) / 2, i / 2);
+        key = `v:${(j - 1) / 2}:${i / 2}`;
+      } else if (i % 2 === 1 && j % 2 === 0) {
+        a = room(j / 2 - 1, (i - 1) / 2);
+        b = room(j / 2, (i - 1) / 2);
+        key = `h:${j / 2}:${(i - 1) / 2}`;
+      }
+      return (a || b) && !(a && b && removed.has(key));
+    };
+    /* Devorlar kesishgan kvadrat: yonidagi biror devor bo'lsa, beton */
+    const concrete = (j, i) =>
+      j % 2 === 0 && i % 2 === 0 ? wall(j, i - 1) || wall(j, i + 1) || wall(j - 1, i) || wall(j + 1, i) : wall(j, i);
+
+    return { widths, heights, xs: edges(widths), zs: edges(heights), room, concrete };
+  }
+
+  /* Ketma-ket rost bo'lgan indekslar oralig'i: [[boshi, oxiri], ...] */
+  function spans(count, test) {
+    const list = [];
+    for (let i = 0; i < count; i++) {
+      if (!test(i)) continue;
+      const last = list[list.length - 1];
+      if (last && last[1] === i - 1) last[1] = i;
+      else list.push([i, i]);
+    }
+    return list;
+  }
+
+  /*
+   * Rejadan bo'laklar:
+   *  - beton chetining qavariq burchagiga tashqi burchak, botiq burchagiga ichki burchak;
+   *  - devorning ikkala yuzi bor joy — ro'baro' oraliq (ichki burchakdan c sm qochib);
+   *  - yuzning qolgan qismi — aniq razmerli bo'lak (burchakda t + c, tutashuvda t + 2c).
+   */
+  function planWalls(plan, c) {
+    const g = planGrid(plan);
+    const A = g.xs[g.xs.length - 1];
+    const B = g.zs[g.zs.length - 1];
+    const px = (i) => g.xs[i] - A / 2;
+    const pz = (j) => g.zs[j] - B / 2;
+    const columns = g.widths.length;
+    const lines = g.heights.length;
+
+    const around = (j, i) =>
+      [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([dx, dz]) => ({ dx, dz, solid: g.concrete(dz < 0 ? j - 1 : j, dx < 0 ? i - 1 : i) }));
+    const solids = (j, i) => around(j, i).filter((q) => q.solid).length;
+
+    const outer = [];
+    const inner = [];
+    for (let j = 0; j <= lines; j++) {
+      for (let i = 0; i <= columns; i++) {
+        const quads = around(j, i);
+        const solid = quads.filter((q) => q.solid);
+        if (solid.length === 1) outer.push({ x: px(i), z: pz(j), sx: -solid[0].dx, sz: -solid[0].dz });
+        if (solid.length === 3) {
+          const empty = quads.find((q) => !q.solid);
+          inner.push({ x: px(i), z: pz(j), sx: empty.dx, sz: empty.dz });
+        }
+      }
+    }
+
+    /* axis 'x': uzunligi x bo'ylab (yotiq devor), 'z': tik devor */
+    const view = {
+      x: { count: columns, cross: lines, solid: (line, m) => g.concrete(line, m), pos: px, side: pz, size: g.heights, point: (line, m) => [line, m] },
+      z: { count: lines, cross: columns, solid: (line, m) => g.concrete(m, line), pos: pz, side: px, size: g.widths, point: (line, m) => [m, line] },
+    };
+
+    const runs = [];
+    const edges = [];
+    for (const axis of ['x', 'z']) {
+      const v = view[axis];
+      for (let k = 0; k < v.cross; k += 2) {
+        const double = (m) => v.solid(k, m) && !v.solid(k - 1, m) && !v.solid(k + 1, m);
+        for (const [first, last] of spans(v.count, double)) {
+          /* Davomida yon devor boshlansa — u yerda ichki burchak turadi */
+          const trim = (m) => (v.solid(k, m) && (v.solid(k - 1, m) || v.solid(k + 1, m)) ? c : 0);
+          const a = v.pos(first) + trim(first - 1);
+          const b = v.pos(last + 1) - trim(last + 1);
+          const roomAt = (line) => {
+            const [j, i] = v.point(line, first);
+            return j % 2 === 1 && i % 2 === 1 && g.room((j - 1) / 2, (i - 1) / 2);
+          };
+          if (b > a) {
+            runs.push({ axis, a, b, neg: v.side(k), pos: v.side(k + 1), t: v.size[k], outsideNeg: !roomAt(k - 1), outsidePos: !roomAt(k + 1) });
+          }
+        }
+      }
+      for (let line = 0; line <= v.cross; line++) {
+        for (const n of [-1, 1]) {
+          const face = (m) => (n < 0 ? v.solid(line, m) && !v.solid(line - 1, m) : v.solid(line - 1, m) && !v.solid(line, m));
+          for (const [first, last] of spans(v.count, face)) {
+            const endA = solids(...v.point(line, first));
+            const endB = solids(...v.point(line, last + 1));
+            edges.push({ axis, n, fixed: v.side(line), a: v.pos(first), b: v.pos(last + 1), endA, endB });
+          }
+        }
+      }
+    }
+
+    const specials = [];
+    for (const edge of edges) {
+      const busy = [];
+      if (edge.endA === 3) busy.push([edge.a, edge.a + c]);
+      if (edge.endB === 3) busy.push([edge.b - c, edge.b]);
+      for (const run of runs) {
+        const at = edge.n === 1 ? run.pos : run.neg;
+        if (run.axis === edge.axis && at === edge.fixed && run.a >= edge.a && run.b <= edge.b) busy.push([run.a, run.b]);
+      }
+      busy.sort((p, q) => p[0] - q[0]);
+      busy.push([edge.b, edge.b]);
+      let from = edge.a;
+      for (const [start, end] of busy) {
+        if (start > from) {
+          const cornerA = from === edge.a && edge.endA === 1;
+          const cornerB = start === edge.b && edge.endB === 1;
+          const kind = cornerA && cornerB ? 'devor uchi' : cornerA || cornerB ? "burchak bo'lagi" : "tutashuv bo'lagi";
+          specials.push({ axis: edge.axis, n: edge.n, fixed: edge.fixed, a: from, b: start, kind, safe: [cornerA, cornerB] });
+        }
+        from = Math.max(from, end);
+      }
+    }
+
+    /* Chizma uchun: beton to'rtburchaklari, xonalar, devor qalinliklari */
+    const rects = [];
+    for (let j = 0; j < lines; j++) {
+      for (let i = 0; i < columns; i++) if (g.concrete(j, i)) rects.push([px(i), pz(j), px(i + 1), pz(j + 1)]);
+    }
+    const rooms = [];
+    plan.rows.forEach((h, r) => plan.cols.forEach((w, col) => {
+      if (g.room(r, col)) rooms.push({ x: px(2 * col + 1), z: pz(2 * r + 1), w, h });
+    }));
+    const walls = { x: {}, z: {} };
+    for (let k = 0; k < lines; k += 2) walls.x[pz(k + 1)] = g.heights[k];
+    for (let k = 0; k < columns; k += 2) walls.z[px(k + 1)] = g.widths[k];
+    const marks = runs.map((run) => ({
+      x: run.axis === 'x' ? (run.a + run.b) / 2 : (run.neg + run.pos) / 2,
+      z: run.axis === 'x' ? (run.neg + run.pos) / 2 : (run.a + run.b) / 2,
+      t: run.t,
+      vertical: run.axis === 'z',
+    }));
+
+    return { A, B, outer, inner, runs, specials, rects, rooms, walls, marks };
+  }
+
+  /*
+   * Ish qismlarini bo'laklarga ajratish. Har bo'lakning joyi qism markaziga nisbatan:
+   * (x, z) — boshlanish nuqtasi, (ux, uz) — uzunlik yo'nalishi, (nx, nz) — betondan tashqariga.
+   * Ikki joyli bo'lak — devorning ro'baro' ikki tomoni.
+   */
+  function describe(parts, c) {
+    const segments = [];
+    const outer = [];
+    const inner = [];
+    const shapes = [];
+    const errors = [];
+
+    parts.forEach((part, index) => {
+      const name = `${index + 1}-qism`;
+      const at = (unit, label, x, z, ux, uz, nx, nz) =>
+        ({ label: `${name}: ${label}`, place: { part: index, unit, x, z, ux, uz, nx, nz } });
+      const segment = (L, H, sides, extra) => {
+        if (L > 0) segments.push({ L, H, sides, orientation: part.orientation || 'avto', mayExceed: true, ...extra });
+      };
+      const outerCorners = (unit, A, B, H) => {
+        for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+          outer.push({ kind: 'tashqi', part: index, unit, H, x: (sx * A) / 2, z: (sz * B) / 2, sx, sz });
+        }
+      };
+      const need = (...values) => values.every((v) => Number.isFinite(v) && v > 0);
+
+      /* Reja bo'yicha uy: bo'laklar, burchaklar va chizma ma'lumoti */
+      const house = (plan, H, extra) => {
+        const found = planWalls(plan, c);
+        const side = (axis, n, fixed, from, label) => (axis === 'x'
+          ? at(0, `${label} (uzunligi)`, from, fixed, 1, 0, 0, n)
+          : at(0, `${label} (eni)`, fixed, from, 0, 1, n, 0));
+
+        for (const piece of found.specials) {
+          segment(piece.b - piece.a, H, [side(piece.axis, piece.n, piece.fixed, piece.a, piece.kind)], { special: true, safe: piece.safe });
+        }
+        for (const run of found.runs) {
+          const name = (outside) => (!run.outsideNeg && !run.outsidePos ? 'ichki devor'
+            : outside ? 'tashqi devor, tashqi tomoni' : 'tashqi devor, ichki tomoni');
+          segment(run.b - run.a, H, [
+            side(run.axis, -1, run.neg, run.a, name(run.outsideNeg)),
+            side(run.axis, 1, run.pos, run.a, name(run.outsidePos)),
+          ]);
+        }
+        for (const corner of found.outer) outer.push({ kind: 'tashqi', part: index, unit: 0, H, ...corner });
+        for (const corner of found.inner) inner.push({ kind: 'ichki', part: index, unit: 0, H, size: c, ...corner });
+        const { A, B, rects, rooms, walls, marks } = found;
+        shapes.push({ part: index, type: part.type, A, B, H, c, rects, rooms, walls, marks, ...extra });
+      };
+
+      if (part.type === 'poydevor') {
+        const { t, H } = part;
+        const nx = part.nx || 0;
+        const ny = part.ny || 0;
+        if (!need(part.A, part.B, t, H)) return errors.push(`${name}: uzunlik, eni, qalinlik va balandlikni kiriting`);
+        /* O'lcham ichki berilgan bo'lsa (tashqi devorlarning ichki yuzlari orasi), ikki qalinlik qo'shiladi */
+        const givenA = part.A + (part.innerA ? 2 * t : 0);
+        const givenB = part.B + (part.innerB ? 2 * t : 0);
+        const roomA = Math.floor((givenA - t * (2 + nx)) / (nx + 1));
+        const roomB = Math.floor((givenB - t * (2 + ny)) / (ny + 1));
+        if (roomA < 2 * c || roomB < 2 * c) return errors.push(`${name}: o'lchamlar devor qalinligiga nisbatan juda kichik`);
+
+        const cols = Array(nx + 1).fill(roomA);
+        const rows = Array(ny + 1).fill(roomB);
+        house({ cols, rows, vw: Array(nx + 2).fill(t), hw: Array(ny + 2).fill(t), cells: rows.map(() => cols.map(() => true)) },
+          H, { t, nx, ny });
+      } else if (part.type === 'reja') {
+        const { H, cols = [], rows = [], vw = [], hw = [], cells = [] } = part;
+        if (!need(H)) return errors.push(`${name}: balandlikni kiriting`);
+        if (!need(...cols, ...rows, ...vw, ...hw)) return errors.push(`${name}: hamma xona va devor o'lchamlarini kiriting`);
+        if ([...cols, ...rows].some((size) => size < 2 * c)) return errors.push(`${name}: xona o'lchami juda kichik`);
+        if (!cells.some((row) => row.some(Boolean))) return errors.push(`${name}: kamida bitta xona belgilang`);
+        house(part, H, {});
+      } else if (part.type === 'devor') {
+        const { L, H } = part;
+        if (!need(L, H)) return errors.push(`${name}: uzunlik va balandlikni kiriting`);
+        const count = part.count || 1;
+        const thickness = part.t || DEFAULT_WALL;
+        const twoSided = (part.sides || 2) === 2;
+        /* Devor uchlari: mavjud devorga taqalmasa, torets qilib yopiladi */
+        const abuts = [Boolean(part.wall1), Boolean(part.wall2)];
+        const closed = abuts.map((wall) => twoSided && !wall);
+        if (closed.some(Boolean) && !need(part.t)) return errors.push(`${name}: devor qalinligini kiriting (uchini yopish uchun)`);
+
+        for (let unit = 0; unit < count; unit++) {
+          const sides = [at(unit, 'devor, 1-tomon', -L / 2, thickness / 2, 1, 0, 0, 1)];
+          if (twoSided) sides.push(at(unit, 'devor, 2-tomon', -L / 2, thickness / 2 - thickness, 1, 0, 0, -1));
+          segment(L, H, sides, { safe: [true, true], fillerFirst: abuts[0] && !abuts[1] });
+
+          closed.forEach((yes, end) => {
+            if (!yes) return;
+            const sx = end ? 1 : -1;
+            const x = (sx * L) / 2;
+            const label = `devor uchi (${end ? "o'ng" : 'chap'})`;
+            segment(thickness, H, [at(unit, label, x, -thickness / 2, 0, 1, sx, 0)], { special: true, safe: [true, true] });
+            for (const sz of [-1, 1]) {
+              outer.push({ kind: 'tashqi', part: index, unit, H, x, z: sz < 0 ? -thickness / 2 : thickness / 2, sx, sz });
+            }
+          });
+        }
+        shapes.push({ part: index, type: part.type, L, H, count, t: part.t || null, abuts, ends: closed.filter(Boolean).length });
+      } else if (part.type === 'kolonna') {
+        const { a, b, H } = part;
+        if (!need(a, b, H)) return errors.push(`${name}: kolonna tomonlari va balandligini kiriting`);
+        const count = part.count || 1;
+        for (let unit = 0; unit < count; unit++) {
+          const free = { safe: [true, true] };
+          segment(a, H, [at(unit, `kolonna ${a} sm tomoni`, -a / 2, b / 2, 1, 0, 0, 1), at(unit, `kolonna ${a} sm tomoni`, -a / 2, -b / 2, 1, 0, 0, -1)], free);
+          segment(b, H, [at(unit, `kolonna ${b} sm tomoni`, a / 2, -b / 2, 0, 1, 1, 0), at(unit, `kolonna ${b} sm tomoni`, -a / 2, -b / 2, 0, 1, -1, 0)], free);
+          outerCorners(unit, a, b, H);
+        }
+        shapes.push({ part: index, type: part.type, a, b, H, count });
+      } else if (part.type === 'plita') {
+        const { A, B } = part;
+        if (!need(A, B)) return errors.push(`${name}: uzunlik va enini kiriting`);
+        const count = part.count || 1;
+        for (let unit = 0; unit < count; unit++) {
+          segment(A, B, [at(unit, 'monolit', -A / 2, -B / 2, 1, 0, 0, 0)], { mayExceed: false });
+        }
+        shapes.push({ part: index, type: part.type, A, B, count });
+      }
+    });
+
+    return { segments, outer, inner, shapes, errors };
+  }
+
+  /*
+   * Bog'lash detallari. Har bir yuz chizig'ida yonma-yon turgan narsalar (apalavka, burchak)
+   * orasida tik chok bor; ustma-ust apalavkalar orasida yotiq chok. Choklarga shtir va pona
+   * qo'yiladi. Devorning ikkala yuzida bir joyga to'g'ri kelgan chokdan tortqi o'tadi.
+   */
+  function hardware(faces, corners, shapes, settings = {}) {
+    const pinsFor = (length) => (settings.pins && settings.pins[length] != null ? settings.pins[length] : defaultPins(length));
+    const tiesFor = (length) => (settings.ties && settings.ties[length] != null ? settings.ties[length] : defaultTies(length));
+    const shapeOf = new Map(shapes.map((s) => [s.part, s]));
+    const lines = new Map();
+    const keyOf = (part, unit, axis, fixed, n) => [part, unit, axis, fixed, n].join('|');
+
+    const add = (part, unit, axis, fixed, n, item) => {
+      const key = keyOf(part, unit, axis, fixed, n);
+      if (!lines.has(key)) lines.set(key, { part, unit, axis, fixed, n, items: [], joints: new Map() });
+      lines.get(key).items.push(item);
+    };
+
+    let pins = 0;
+    for (const face of faces) {
+      const { part, unit, x, z, ux, nx, nz } = face.place;
+      if (shapeOf.get(part).type === 'plita') continue;
+      let at = ux ? x : z;
+      for (const column of face.columns) {
+        const pieces = column.pieces.map((p) => p.h);
+        add(part, unit, ux ? 'x' : 'z', ux ? z : x, ux ? nz : nx, { a: at, b: at + column.width, pieces, panel: true });
+        pins += (pieces.length - 1) * pinsFor(column.width);
+        at += column.width;
+      }
+    }
+    for (const corner of corners) {
+      const { part, unit, x, z, sx, sz } = corner;
+      const size = corner.kind === 'ichki' ? corner.size : 0;
+      const pieces = corner.pieces.map((p) => p.h);
+      const angle = corner.kind === 'tashqi';
+      add(part, unit, 'x', z, sz, { a: Math.min(x, x + sx * size), b: Math.max(x, x + sx * size), pieces, angle });
+      add(part, unit, 'z', x, sx, { a: Math.min(z, z + sz * size), b: Math.max(z, z + sz * size), pieces, angle });
+    }
+
+    const total = (list) => list.reduce((sum, h) => sum + h, 0);
+    for (const line of lines.values()) {
+      line.items.sort((p, q) => p.a - q.a || p.b - q.b);
+      for (let i = 1; i < line.items.length; i++) {
+        const [left, right] = [line.items[i - 1], line.items[i]];
+        if (left.b !== right.a) continue; // orada taxta yoki bo'shliq
+        const panels = [left, right].filter((item) => item.panel);
+        const pieces = (panels.length ? panels : [left, right]).map((item) => item.pieces).sort((p, q) => total(p) - total(q))[0];
+        pins += pieces.reduce((sum, h) => sum + pinsFor(h), 0);
+        if (!left.angle && !right.angle) line.joints.set(right.a, pieces);
+      }
+    }
+
+    /* Tortqi: uy poydevori va ikki tomonli devorda */
+    const ties = new Map();
+    const tiePoints = [];
+    let unmatched = 0;
+    for (const line of lines.values()) {
+      const shape = shapeOf.get(line.part);
+      const longSide = shape.type === 'devor' && line.axis === 'x';
+      if (line.n !== 1 || (!shape.walls && !longSide)) continue;
+      const thickness = (shape.walls ? shape.walls[line.axis][line.fixed] : shape.t) || null;
+      const other = lines.get(keyOf(line.part, line.unit, line.axis, line.fixed - (thickness || DEFAULT_WALL), -1));
+      if (!other) continue;
+
+      const covers = (side, at) => side.items.some((item) => item.a < at && item.b > at);
+      for (const at of other.joints.keys()) if (!line.joints.has(at) && covers(line, at)) unmatched++;
+
+      for (const [at, pieces] of line.joints) {
+        if (!other.joints.has(at)) {
+          if (covers(other, at)) unmatched++;
+          continue;
+        }
+        const heights = [];
+        let y = 0;
+        for (const h of pieces) {
+          const inside = Math.min(h, shape.H - y); // faqat beton balandligida
+          if (inside <= 0) break;
+          const count = tiesFor(inside);
+          for (let k = 0; k < count; k++) heights.push(y + (inside * (k + 0.5)) / count);
+          y += h;
+        }
+        ties.set(thickness, (ties.get(thickness) || 0) + heights.length);
+        tiePoints.push({
+          part: line.part, unit: line.unit, axis: line.axis, at,
+          from: line.fixed, to: line.fixed - (thickness || DEFAULT_WALL), heights,
+        });
+      }
+    }
+
+    return {
+      pins,
+      ties: [...ties].map(([length, count]) => ({ length, count })).sort((a, b) => a.length - b.length),
+      tiePoints,
+      unmatched,
+    };
+  }
+
+  function run(parts, inventory, unlimited) {
+    const panels = inventory.filter((i) => i.kind === 'panel' && i.w > 0 && i.h > 0);
+    const innerItems = inventory.filter((i) => i.kind === 'burchak' && i.w > 0 && i.h > 0);
+    const outerItems = inventory.filter((i) => i.kind === 'tashqi' && i.h > 0);
+    const stock = new Map(inventory.map((i) => [i.id, unlimited && i.qty > 0 ? UNLIMITED : i.qty || 0]));
+    const initial = new Map(stock);
+
+    /* Ichki burchak o'lchami butun hisobda bitta: ombordagi eng kichigi */
+    const c = innerItems.length ? Math.min(...innerItems.map((i) => i.w)) : DEFAULT_INNER;
+    const { segments, outer, inner, shapes, errors } = describe(parts, c);
+
+    const corners = [
+      ...outer.map((position) => takeCorner(outerItems, position, stock)),
+      ...inner.map((position) => takeCorner(innerItems.filter((i) => i.w === c), position, stock)),
+    ];
+    const openCorners = corners.filter((k) => k.height < k.H).length;
+
+    /* Avval aniq razmerli bo'laklar (burchak, tutashuv), keyin tor tomonlar, keyin kattalari */
+    const longest = Math.max(0, ...panels.map((p) => Math.max(p.w, p.h)));
+    const rank = (s) => (s.special ? 0 : s.L < longest ? 1 : 2);
+    segments.sort((a, b) => rank(a) - rank(b) || b.L * b.H - a.L * a.H);
+
+    /* Burchaklarga ketganidan ortgan ichki burchaklar — to'ldiruvchi (plitada emas) */
+    const fillers = innerItems.map((i) => ({ id: i.id, w: i.w, h: i.h, filler: true }));
+
+    /* Qo'lda terilganlar birinchi: ombordan ularga ketgani ayriladi, qolgani avtomatik teriladi */
+    const items = new Map(inventory.map((i) => [i.id, i]));
+    for (const segment of segments) {
+      segment.keys = segment.sides.map((side) => faceKey(side.place, segment.L, segment.H));
+      segment.hand = segment.sides.map((side, i) => {
+        const saved = parts[side.place.part].manual;
+        return handColumns(saved && saved[segment.keys[i]], items);
+      });
+      for (const columns of segment.hand) if (columns) take(stock, columns);
+    }
+
+    const faces = [];
+    let missing = 0;
+    let total = 0;
+    for (const segment of segments) {
+      const { L, H, hand } = segment;
+      const fitted = !hand.some(Boolean)
+        ? fitSegment(segment, panels, fillers, stock)
+        : hand.map((columns, i) => columns || fitSegment({ ...segment, sides: [segment.sides[i]] }, panels, fillers, stock)[0]);
+
+      segment.sides.forEach((side, i) => {
+        const columns = fitted[i];
+        total += L * H;
+        missing += L * H - score(columns, H).area;
+
+        /* Yopilmay qolgan joylar (taxta bilan) */
+        const gaps = [];
+        const rest = L - widthOf(columns);
+        if (rest > 0) gaps.push({ w: rest, h: H });
+        for (const column of columns) {
+          if (column.height < H) gaps.push({ w: column.width, h: H - column.height });
+        }
+        faces.push({
+          ...side, L, H, columns, gaps,
+          special: Boolean(segment.special),
+          key: segment.keys[i],
+          mate: segment.keys.length === 2 ? segment.keys[1 - i] : null,
+          manual: Boolean(hand[i]),
+        });
+      });
+    }
+
+    const used = new Map(inventory.map((i) => [i.id, initial.get(i.id) - stock.get(i.id)]));
+    return { faces, corners, openCorners, shapes, used, missing, total, errors };
+  }
+
+  function calculate(parts, inventory, settings) {
+    const result = run(parts, inventory, false);
+    result.hardware = hardware(result.faces, result.corners, result.shapes, settings);
+    result.shortage = [];
+
+    /* Ombor cheksiz bo'lganda yaxshiroq yopilsa, demak apalavka yetmayapti */
+    const anyStock = inventory.map((i) => ({ ...i, qty: i.qty || 1 }));
+    const ideal = run(parts, anyStock, true);
+    const short = ideal.missing < result.missing || ideal.openCorners < result.openCorners;
+    for (const item of inventory) {
+      const over = result.used.get(item.id) - (item.qty || 0); // qo'lda ortiqcha qo'yilgan
+      const wanted = short ? ideal.used.get(item.id) - (item.qty || 0) : 0;
+      const more = Math.max(over, wanted);
+      if (more > 0) result.shortage.push({ id: item.id, more });
+    }
+    return result;
+  }
+
+  const api = { calculate, fitFace, bestStack, describe, planGrid, defaultPins, defaultTies, TIE_SIZES };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.Calc = api;
+})(typeof window !== 'undefined' ? window : globalThis);
