@@ -1,14 +1,16 @@
 # Apalavka hisobi
 
+Sayt: https://mamajonoff.github.io/apalavka-hisobi/ (telefonda ham, kompyuterda ham ochiladi)
+
 Obyekt o'lchamiga qarab, ombordagi apalavkalardan qaysi razmerdan nechta ketishini hisoblaydi.
 
 ## Ishlatish
-Kompyuterda `index.html` faylini ikki marta bosib oching. Internet va o'rnatish kerak emas.
+Saytni oching yoki kompyuterda `index.html` faylini ikki marta bosing. Telefonda brauzer menyusidan "Bosh ekranga qo'shish" ni tanlasangiz, ilova kabi o'rnatiladi va internetsiz ham ishlaydi.
 
 1. **Omborim** — o'zingizdagi apalavkalarni kiriting (eni, balandligi, soni).
 2. **Hisoblash** — ish qo'shing (chizma bo'yicha uy, devor, kolonna, monolit), o'lchamlarni yozing, "Hisoblash"ni bosing.
 
-Ma'lumot brauzerning o'zida saqlanadi. Brauzer tozalansa yo'qoladi, shuning uchun "Zaxira nusxa olish" tugmasidan foydalaning.
+Ma'lumot har bir brauzer va qurilmada alohida saqlanadi (sayt va kompyuterdagi fayl ham alohida). Bir qurilmadan ikkinchisiga o'tkazish uchun "Zaxira nusxa olish" va "Nusxadan tiklash" tugmalaridan foydalaning.
 
 ## 3D ko'rinish
 Hisobdan keyin terilgan holat 3D da chiqadi: surib aylantiriladi, ikki barmoq yoki g'ildirak bilan kattalashtiriladi. Har razmer o'z rangida va ustiga yozilgan holda chiqadi, tepasida har biridan nechta tushgani sanaladi. "Asl ko'rinish" tugmasi haqiqiy ranglarga qaytaradi.
