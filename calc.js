@@ -860,8 +860,10 @@
     for (const line of lines.values()) {
       const shape = shapeOf.get(line.part);
       const longSide = shape.type === 'devor' && line.axis === 'x';
-      if (line.n !== 1 || (!shape.walls && !longSide)) continue;
-      const thickness = (shape.walls ? shape.walls[line.axis][line.fixed] : shape.t) || null;
+      const column = shape.type === 'kolonna';
+      if (line.n !== 1 || (!shape.walls && !longSide && !column)) continue;
+      /* Kolonnada tortqi ro'baro' yuzlarni kolonna kesimi bo'ylab tortadi: x chizig'ida b, z chizig'ida a */
+      const thickness = (column ? (line.axis === 'x' ? shape.b : shape.a) : shape.walls ? shape.walls[line.axis][line.fixed] : shape.t) || null;
       const other = lines.get(keyOf(line.part, line.unit, line.axis, line.fixed - (thickness || DEFAULT_WALL), -1, line.layer));
       if (!other) continue;
 

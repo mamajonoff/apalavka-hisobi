@@ -141,3 +141,15 @@ test("qo'lda terish yuqori qatlam yuzida ham saqlanadi", () => {
   assert.strictEqual(hand.columns.length, 1);
   assert.notStrictEqual(face.key, base.faces.find((f) => f.place.layer === 0).key);
 });
+
+test("kolonna: ro'baro' yuzlarning bir joyidagi chokdan tortqi o'tadi", () => {
+  const r = calculate([{ type: 'kolonna', a: 200, b: 120, H: 120 }], inventory);
+  assert.strictEqual(r.errors.length, 0);
+  assert.strictEqual(r.hardware.unmatched, 0);
+  assert.ok(r.hardware.tiePoints.length > 0);
+  const along = (axis) => r.hardware.tiePoints.filter((t) => t.axis === axis).map((t) => Math.abs(t.from - t.to));
+  assert.ok(along('x').every((len) => len === 120)); // 200 tomonidagi chokdan 120 kesim bo'ylab
+  assert.ok(along('z').every((len) => len === 200));
+  const lengths = r.hardware.ties.map((t) => t.length);
+  assert.ok(lengths.every((len) => len === 120 || len === 200), lengths.join());
+});
