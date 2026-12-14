@@ -123,29 +123,31 @@
   }
 
   /*
-   * Tashqi burchak: ikki apalavkani tutib turadigan L profil. Uning cho'qqisi betonning tashqi
-   * burchagida, ikki qanoti esa ikkala apalavka ramkasining orqasiga ~10 sm ustiga yotadi.
+   * Tashqi burchak: ikki apalavka orasidagi burchak bo'shlig'ini yopadigan L profil.
+   * Uning cho'qqisi betonning burchagida (beton tomonga qaragan), ikki qanoti esa tashqariga,
+   * ikkala apalavka ramkasining chekka yuzi bo'ylab chiqadi va shtir-pona bilan ulanadi.
    */
   function addOuterCorner(scene, x, z, sx, sz, corner, nameOf) {
-    const out = DEPTH + 1.4;
-    const back = 10.5; // qanot apalavka ramkasi ustiga qancha yotadi
+    const thick = 1.2; // qanot qalinligi
+    const leg = DEPTH + 2; // qanot uzunligi: ramka chuqurligidan sal uzun
     const y0 = corner.y || 0; // qatlamning balandlik boshi
     let y = y0;
     for (const piece of corner.pieces) {
       const top = y + piece.h - 0.6;
-      const a = scene.box([x - sx * back, y, z + sz * DEPTH], [x + sx * out, top, z + sz * out], COLORS.outer);
-      const b = scene.box([x + sx * DEPTH, y, z - sz * back], [x + sx * out, top, z + sz * out], COLORS.outer);
+      /* 1-qanot 1-apalavka ramkasining chekka yuziga, 2-qanot 2-apalavkaning chekka yuziga taqalgan */
+      const a = scene.box([x, y, z], [x + sx * thick, top, z + sz * leg], COLORS.outer);
+      const b = scene.box([x, y, z], [x + sx * leg, top, z + sz * thick], COLORS.outer);
       for (const box of [a, b]) scene.picks.push({ ...box, text: nameOf(piece.id) });
       scene.count(piece.id);
-      /* Mahkamlash ponalari */
+      /* Shtir-ponalar: qanotdan ramka teshigiga o'tadi */
       for (let k = y + 15; k < top; k += 30) {
-        scene.box([x - sx * 6, k, z + sz * out], [x - sx * 4.6, k + 3, z + sz * (out + 1.5)], COLORS.floor);
-        scene.box([x + sx * out, k + 6, z - sz * 6], [x + sx * (out + 1.5), k + 9, z - sz * 4.6], COLORS.floor);
+        scene.box([x + sx * thick, k, z + sz * 3], [x + sx * (thick + 3), k + 1.8, z + sz * 4.8], COLORS.floor);
+        scene.box([x + sx * 3, k, z + sz * thick], [x + sx * 4.8, k + 1.8, z + sz * (thick + 3)], COLORS.floor);
       }
       y += piece.h;
     }
     if (y < y0 + corner.H) {
-      const box = scene.box([x + sx * (DEPTH - 1), y, z + sz * (DEPTH - 1)], [x + sx * (DEPTH + 1), y0 + corner.H, z + sz * (DEPTH + 1)], COLORS.open);
+      const box = scene.box([x, y, z], [x + sx * DEPTH, y0 + corner.H, z + sz * DEPTH], COLORS.open);
       scene.picks.push({ ...box, text: 'Bu yerga tashqi burchak yetmadi' });
     }
   }
