@@ -122,10 +122,13 @@
     }
   }
 
-  /* Tashqi burchak: ikki apalavkani tutib turadigan L shaklidagi profil */
+  /*
+   * Tashqi burchak: ikki apalavkani tutib turadigan L profil. Uning cho'qqisi betonning tashqi
+   * burchagida, ikki qanoti esa ikkala apalavka ramkasining orqasiga ~10 sm ustiga yotadi.
+   */
   function addOuterCorner(scene, x, z, sx, sz, corner, nameOf) {
     const out = DEPTH + 1.4;
-    const back = 1.2; // apalavka ramkasi ustiga chiqib turadigan qismi
+    const back = 10.5; // qanot apalavka ramkasi ustiga qancha yotadi
     const y0 = corner.y || 0; // qatlamning balandlik boshi
     let y = y0;
     for (const piece of corner.pieces) {
@@ -136,8 +139,8 @@
       scene.count(piece.id);
       /* Mahkamlash ponalari */
       for (let k = y + 15; k < top; k += 30) {
-        scene.box([x - sx * 2, k, z + sz * out], [x - sx * 0.6, k + 3, z + sz * (out + 1.5)], COLORS.floor);
-        scene.box([x + sx * out, k, z - sz * 2], [x + sx * (out + 1.5), k + 3, z - sz * 0.6], COLORS.floor);
+        scene.box([x - sx * 6, k, z + sz * out], [x - sx * 4.6, k + 3, z + sz * (out + 1.5)], COLORS.floor);
+        scene.box([x + sx * out, k + 6, z - sz * 6], [x + sx * (out + 1.5), k + 9, z - sz * 4.6], COLORS.floor);
       }
       y += piece.h;
     }
