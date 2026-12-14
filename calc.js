@@ -275,7 +275,7 @@
   }
 
   /* Tomonning doimiy belgisi: qo'lda terilgan variant shu bo'yicha saqlanadi */
-  const faceKey = ({ unit, x, z, ux, nx, nz }, L, H) => [unit, x, z, ux, nx, nz, L, H].join(':');
+  const faceKey = ({ unit, x, z, ux, nx, nz, y }, L, H) => [unit, x, z, ux, nx, nz, L, H].join(':') + (y ? `:y${y}` : '');
 
   /* Qo'lda terilgan tomon: [[{id, turned}, ...ustma-ust], ...chapdan o'ngga] */
   function handColumns(spec, items) {
@@ -404,6 +404,31 @@
     const pz = (j) => g.zs[j] - B / 2;
     const columns = g.widths.length;
     const lines = g.heights.length;
+    /* Qolip tomoni: 'both' — ikki tomonli, 'inner' — faqat ichki, 'outer' — faqat tashqi yuz */
+    const mode = plan.mode === 'inner' || plan.mode === 'outer' ? plan.mode : 'both';
+
+    /* Yuz ichkimi yoki tashqimi: xonalar rejasida — xona ichiga qaragani ichki;
+       Г, П kabi shaklda — betonning og'irlik markaziga qaragani ichki */
+    let centerX = 0;
+    let centerZ = 0;
+    if (!plan.rows) {
+      let area = 0;
+      for (let j = 0; j < lines; j++) {
+        for (let i = 0; i < columns; i++) {
+          if (!g.concrete(j, i)) continue;
+          const size = g.widths[i] * g.heights[j];
+          area += size;
+          centerX += (size * (px(i) + px(i + 1))) / 2;
+          centerZ += (size * (pz(j) + pz(j + 1))) / 2;
+        }
+      }
+      centerX /= area;
+      centerZ /= area;
+    }
+    const classOf = (axis, n, fixed, [j, i]) => {
+      if (plan.rows) return g.outside(j, i) ? 'outer' : 'inner';
+      return n * (fixed - (axis === 'x' ? centerZ : centerX)) > 0 ? 'outer' : 'inner';
+    };
 
     const around = (j, i) =>
       [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([dx, dz]) => ({ dx, dz, solid: g.concrete(dz < 0 ? j - 1 : j, dx < 0 ? i - 1 : i) }));
@@ -447,6 +472,8 @@
             runs.push({
               axis, a, b, neg: v.side(k), pos: v.side(k + 1), t: v.size[k],
               outsideNeg: outsideAt(k - 1), outsidePos: outsideAt(k + 1),
+              clsNeg: classOf(axis, -1, v.side(k), v.point(k - 1, first)),
+              clsPos: classOf(axis, 1, v.side(k + 1), v.point(k + 1, first)),
             });
           }
         }
@@ -457,7 +484,8 @@
           for (const [first, last] of spans(v.count, face)) {
             const endA = solids(...v.point(line, first));
             const endB = solids(...v.point(line, last + 1));
-            edges.push({ axis, n, fixed: v.side(line), a: v.pos(first), b: v.pos(last + 1), endA, endB });
+            const cls = classOf(axis, n, v.side(line), v.point(n < 0 ? line - 1 : line, first));
+            edges.push({ axis, n, fixed: v.side(line), a: v.pos(first), b: v.pos(last + 1), endA, endB, cls });
           }
         }
       }
@@ -503,6 +531,38 @@
       run.abutB = meets(run.b);
     }
 
+    /*
+     * Bir tomonlama qolip: faqat tanlangan tomon yuzlari teriladi (juftlash, tortqi va uch yopish yo'q).
+     * Burchak elementi faqat ikkala qo'shni yuz ham qolipli bo'lgan burchakka qo'yiladi.
+     */
+    let singles = [];
+    const wallRuns = runs.slice(); // qalinlik va yozuvlar uchun (bir tomonlamada runs bo'shatiladi)
+    if (mode !== 'both') {
+      const capOf = (cap) => ({
+        axis: cap.axis,
+        fixed: cap.fixed - (cap.axis === 'z' ? A / 2 : B / 2),
+        a: cap.a - (cap.axis === 'z' ? B / 2 : A / 2),
+        b: cap.b - (cap.axis === 'z' ? B / 2 : A / 2),
+      });
+      const caps = (plan.caps || []).map(capOf);
+      const isCap = (e) => caps.some((d) => d.axis === e.axis && d.fixed === e.fixed && d.a === e.a && d.b === e.b);
+      const kept = edges.filter((e) => e.cls === mode && !isCap(e));
+      const abutting = (e, at) => dropped.some((d) => d.axis !== e.axis && d.fixed === at && d.a <= e.fixed && e.fixed <= d.b);
+      singles = kept
+        .map((e) => ({
+          axis: e.axis, n: e.n, fixed: e.fixed,
+          a: e.a + (e.endA === 3 ? c : 0), b: e.b - (e.endB === 3 ? c : 0),
+          abutA: abutting(e, e.a), abutB: abutting(e, e.b),
+        }))
+        .filter((s) => s.b > s.a);
+      const has = (axis, fixed, n, at) => kept.some((e) => e.axis === axis && e.fixed === fixed && e.n === n && (e.a === at || e.b === at));
+      const both = (o) => has('x', o.z, o.sz, o.x) && has('z', o.x, o.sx, o.z);
+      outer = outer.filter(both);
+      inner.splice(0, inner.length, ...inner.filter(both));
+      runs.length = 0;
+      specials = [];
+    }
+
     /* Chizma uchun: beton to'rtburchaklari, xonalar, devor qalinliklari */
     const rects = [];
     for (let j = 0; j < lines; j++) {
@@ -513,15 +573,15 @@
       if (g.room(r, col)) rooms.push({ x: px(2 * col + 1), z: pz(2 * r + 1), w, h });
     }));
     const walls = { x: {}, z: {} };
-    for (const run of runs) walls[run.axis][run.pos] = run.t; // ijobiy tomonining koordinatasi bo'yicha
-    const marks = runs.map((run) => ({
+    for (const run of wallRuns) walls[run.axis][run.pos] = run.t; // ijobiy tomonining koordinatasi bo'yicha
+    const marks = wallRuns.map((run) => ({
       x: run.axis === 'x' ? (run.a + run.b) / 2 : (run.neg + run.pos) / 2,
       z: run.axis === 'x' ? (run.neg + run.pos) / 2 : (run.a + run.b) / 2,
       t: run.t,
       vertical: run.axis === 'z',
     }));
 
-    return { A, B, outer, inner, runs, specials, rects, rooms, walls, marks, dropped };
+    return { A, B, outer, inner, runs, specials, singles, rects, rooms, walls, marks, dropped };
   }
 
   /* Г va П shakldagi devor: beton to'rtburchaklari va uchlari. Uzunliklar tashqi tomondan. */
@@ -539,6 +599,22 @@
   }
 
   /*
+   * Devor qatlamlari: pastdan tepaga. Asosiy qatlam — part.H va part.mode, ustiga part.up
+   * ([{ H, mode }]). mode: 'both' (ikki tomonli), 'inner' yoki 'outer' (bir tomonli).
+   * Eski sides: 1 yozuvi bir tomonli (1-tomon) deb o'qiladi.
+   */
+  function layersOf(part) {
+    const base = part.mode || ((part.sides || 2) === 1 ? 'inner' : 'both');
+    const list = [{ H: part.H, mode: base }, ...(part.up || []).map((layer) => ({ H: layer.H, mode: layer.mode || 'both' }))];
+    let y = 0;
+    return list.map((layer, index) => {
+      const withY = { ...layer, y, index };
+      y += layer.H;
+      return withY;
+    });
+  }
+
+  /*
    * Ish qismlarini bo'laklarga ajratish. Har bo'lakning joyi qism markaziga nisbatan:
    * (x, z) — boshlanish nuqtasi, (ux, uz) — uzunlik yo'nalishi, (nx, nz) — betondan tashqariga.
    * Ikki joyli bo'lak — devorning ro'baro' ikki tomoni.
@@ -552,41 +628,55 @@
 
     parts.forEach((part, index) => {
       const name = `${index + 1}-qism`;
+      let level = { y: 0, index: 0 }; // hozirgi qatlam (balandlik boshi va tartibi)
       const at = (unit, label, x, z, ux, uz, nx, nz) =>
-        ({ label: `${name}: ${label}`, place: { part: index, unit, x, z, ux, uz, nx, nz } });
+        ({ label: `${name}: ${label}`, place: { part: index, unit, x, z, ux, uz, nx, nz, y: level.y, layer: level.index } });
       const segment = (L, H, sides, extra) => {
         if (L > 0) segments.push({ L, H, sides, orientation: part.orientation || 'avto', mayExceed: true, ...extra });
       };
       const outerCorners = (unit, A, B, H) => {
         for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
-          outer.push({ kind: 'tashqi', part: index, unit, H, x: (sx * A) / 2, z: (sz * B) / 2, sx, sz });
+          outer.push({ kind: 'tashqi', part: index, unit, H, y: level.y, layer: level.index, x: (sx * A) / 2, z: (sz * B) / 2, sx, sz });
         }
       };
       const need = (...values) => values.every((v) => Number.isFinite(v) && v > 0);
 
-      /* Reja bo'yicha uy: bo'laklar, burchaklar va chizma ma'lumoti */
-      const house = (plan, H, extra) => {
-        const found = planWalls(plan, c);
+      /* Reja bo'yicha uy yoki Г, П devor: har qatlam uchun bo'laklar, burchaklar va chizma ma'lumoti */
+      const house = (plan, extra) => {
+        const layers = layersOf(part);
         const side = (axis, n, fixed, from, label) => (axis === 'x'
           ? at(0, `${label} (uzunligi)`, from, fixed, 1, 0, 0, n)
           : at(0, `${label} (eni)`, fixed, from, 0, 1, n, 0));
+        let first = null;
 
-        for (const piece of found.specials) {
-          segment(piece.b - piece.a, H, [side(piece.axis, piece.n, piece.fixed, piece.a, piece.kind)], { special: true });
+        for (const layer of layers) {
+          level = layer;
+          const H = layer.H;
+          const found = planWalls({ ...plan, mode: layer.mode }, c);
+          first = first || found;
+
+          for (const piece of found.specials) {
+            segment(piece.b - piece.a, H, [side(piece.axis, piece.n, piece.fixed, piece.a, piece.kind)], { special: true });
+          }
+          for (const run of found.runs) {
+            /* Ikki tomoni ham ochiq maydonga qaragan devor (Г, П): oddiygina 1- va 2-tomon */
+            const label = (outside, first) => (!run.outsideNeg && !run.outsidePos ? 'ichki devor'
+              : run.outsideNeg && run.outsidePos ? `devor, ${first ? 1 : 2}-tomon`
+              : outside ? 'tashqi devor, tashqi tomoni' : 'tashqi devor, ichki tomoni');
+            segment(run.b - run.a, H, [
+              side(run.axis, -1, run.neg, run.a, label(run.outsideNeg, true)),
+              side(run.axis, 1, run.pos, run.a, label(run.outsidePos, false)),
+            ], { abut: [run.abutA, run.abutB] });
+          }
+          for (const s of found.singles) {
+            segment(s.b - s.a, H, [side(s.axis, s.n, s.fixed, s.a, layer.mode === 'inner' ? 'ichki tomon' : 'tashqi tomon')], { abut: [s.abutA, s.abutB] });
+          }
+          for (const corner of found.outer) outer.push({ kind: 'tashqi', part: index, unit: 0, H, y: layer.y, layer: layer.index, ...corner });
+          for (const corner of found.inner) inner.push({ kind: 'ichki', part: index, unit: 0, H, y: layer.y, layer: layer.index, size: c, ...corner });
         }
-        for (const run of found.runs) {
-          /* Ikki tomoni ham ochiq maydonga qaragan devor (Г, П): oddiygina 1- va 2-tomon */
-          const label = (outside, first) => (!run.outsideNeg && !run.outsidePos ? 'ichki devor'
-            : run.outsideNeg && run.outsidePos ? `devor, ${first ? 1 : 2}-tomon`
-            : outside ? 'tashqi devor, tashqi tomoni' : 'tashqi devor, ichki tomoni');
-          segment(run.b - run.a, H, [
-            side(run.axis, -1, run.neg, run.a, label(run.outsideNeg, true)),
-            side(run.axis, 1, run.pos, run.a, label(run.outsidePos, false)),
-          ], { abut: [run.abutA, run.abutB] });
-        }
-        for (const corner of found.outer) outer.push({ kind: 'tashqi', part: index, unit: 0, H, ...corner });
-        for (const corner of found.inner) inner.push({ kind: 'ichki', part: index, unit: 0, H, size: c, ...corner });
-        const { A, B, rects, rooms, walls, marks, dropped } = found;
+        level = { y: 0, index: 0 };
+
+        const { A, B, rects, rooms, walls, marks, dropped } = first;
         /* Taqaladigan mavjud devorni ko'rsatish uchun to'rtburchaklar (markazga nisbatan) */
         const olds = dropped.map((d, i) => {
           const dir = plan.caps.filter((cap) => cap.abut)[i].dir;
@@ -595,7 +685,8 @@
             ? [Math.min(d.fixed, out), d.a - 30, Math.max(d.fixed, out), d.b + 30]
             : [d.a - 30, Math.min(d.fixed, out), d.b + 30, Math.max(d.fixed, out)];
         });
-        shapes.push({ part: index, type: part.type, A, B, H, c, rects, rooms, walls, marks, olds, ...extra });
+        const total = layers.reduce((sum, layer) => sum + layer.H, 0);
+        shapes.push({ part: index, type: part.type, A, B, H: total, c, rects, rooms, walls, marks, olds, layers, ...extra });
       };
 
       if (part.type === 'poydevor') {
@@ -613,14 +704,15 @@
         const cols = Array(nx + 1).fill(roomA);
         const rows = Array(ny + 1).fill(roomB);
         house({ cols, rows, vw: Array(nx + 2).fill(t), hw: Array(ny + 2).fill(t), cells: rows.map(() => cols.map(() => true)) },
-          H, { t, nx, ny });
+          { t, nx, ny });
       } else if (part.type === 'reja') {
         const { H, cols = [], rows = [], vw = [], hw = [], cells = [] } = part;
         if (!need(H)) return errors.push(`${name}: balandlikni kiriting`);
         if (!need(...cols, ...rows, ...vw, ...hw)) return errors.push(`${name}: hamma xona va devor o'lchamlarini kiriting`);
         if ([...cols, ...rows].some((size) => size < 2 * c)) return errors.push(`${name}: xona o'lchami juda kichik`);
         if (!cells.some((row) => row.some(Boolean))) return errors.push(`${name}: kamida bitta xona belgilang`);
-        house(part, H, {});
+        if ((part.up || []).some((layer) => !need(layer.H))) return errors.push(`${name}: qo'shimcha qatlam balandligini kiriting`);
+        house(part, {});
       } else if (part.type === 'devor' && (part.form === 'g' || part.form === 'p')) {
         const { H, t } = part;
         const lengths = part.form === 'g' ? [part.L1, part.L2] : [part.L1, part.L2, part.L3];
@@ -630,36 +722,50 @@
         }
         const path = wallPath(part.form, lengths, t);
         const abuts = [Boolean(part.wall1), Boolean(part.wall2)];
-        house({ rects: path.rects, caps: path.caps.map((cap, i) => ({ ...cap, abut: abuts[i] })) }, H,
+        if ((part.up || []).some((layer) => !need(layer.H))) return errors.push(`${name}: qo'shimcha qatlam balandligini kiriting`);
+        house({ rects: path.rects, caps: path.caps.map((cap, i) => ({ ...cap, abut: abuts[i] })) },
           { t, abuts, ends: abuts.filter((wall) => !wall).length });
       } else if (part.type === 'devor') {
         const { L, H } = part;
         if (!need(L, H)) return errors.push(`${name}: uzunlik va balandlikni kiriting`);
+        if ((part.up || []).some((layer) => !need(layer.H))) return errors.push(`${name}: qo'shimcha qatlam balandligini kiriting`);
         const count = part.count || 1;
         const thickness = part.t || DEFAULT_WALL;
-        const twoSided = (part.sides || 2) === 2;
-        /* Devor uchlari: mavjud devorga taqalmasa, torets qilib yopiladi */
+        const layers = layersOf(part);
+        /* Devor uchlari: mavjud devorga taqalmasa, torets qilib yopiladi (faqat ikki tomonli qatlamda) */
         const abuts = [Boolean(part.wall1), Boolean(part.wall2)];
-        const closed = abuts.map((wall) => twoSided && !wall);
-        if (closed.some(Boolean) && !need(part.t)) return errors.push(`${name}: devor qalinligini kiriting (uchini yopish uchun)`);
+        const closed = abuts.map((wall) => !wall);
+        if (layers.some((layer) => layer.mode === 'both') && closed.some(Boolean) && !need(part.t)) {
+          return errors.push(`${name}: devor qalinligini kiriting (uchini yopish uchun)`);
+        }
 
         for (let unit = 0; unit < count; unit++) {
-          const sides = [at(unit, 'devor, 1-tomon', -L / 2, thickness / 2, 1, 0, 0, 1)];
-          if (twoSided) sides.push(at(unit, 'devor, 2-tomon', -L / 2, thickness / 2 - thickness, 1, 0, 0, -1));
-          segment(L, H, sides, { abut: twoSided ? abuts : [false, false] });
+          for (const layer of layers) {
+            level = layer;
+            const H = layer.H;
+            const both = layer.mode === 'both';
+            const sides = [];
+            if (both || layer.mode === 'inner') sides.push(at(unit, 'devor, 1-tomon', -L / 2, thickness / 2, 1, 0, 0, 1));
+            if (both || layer.mode === 'outer') sides.push(at(unit, 'devor, 2-tomon', -L / 2, thickness / 2 - thickness, 1, 0, 0, -1));
+            segment(L, H, sides, { abut: both ? abuts : [false, false] });
 
-          closed.forEach((yes, end) => {
-            if (!yes) return;
-            const sx = end ? 1 : -1;
-            const x = (sx * L) / 2;
-            const label = `devor uchi (${end ? "o'ng" : 'chap'})`;
-            segment(thickness, H, [at(unit, label, x, -thickness / 2, 0, 1, sx, 0)], { special: true });
-            for (const sz of [-1, 1]) {
-              outer.push({ kind: 'tashqi', part: index, unit, H, x, z: sz < 0 ? -thickness / 2 : thickness / 2, sx, sz });
-            }
-          });
+            if (!both) continue;
+            closed.forEach((yes, end) => {
+              if (!yes) return;
+              const sx = end ? 1 : -1;
+              const x = (sx * L) / 2;
+              const label = `devor uchi (${end ? "o'ng" : 'chap'})`;
+              segment(thickness, H, [at(unit, label, x, -thickness / 2, 0, 1, sx, 0)], { special: true });
+              for (const sz of [-1, 1]) {
+                outer.push({ kind: 'tashqi', part: index, unit, H, y: layer.y, layer: layer.index, x, z: sz < 0 ? -thickness / 2 : thickness / 2, sx, sz });
+              }
+            });
+          }
+          level = { y: 0, index: 0 };
         }
-        shapes.push({ part: index, type: part.type, L, H, count, t: part.t || null, abuts, ends: closed.filter(Boolean).length });
+        const total = layers.reduce((sum, layer) => sum + layer.H, 0);
+        const ends = layers.some((layer) => layer.mode === 'both') ? closed.filter(Boolean).length : 0;
+        shapes.push({ part: index, type: part.type, L, H: total, count, t: part.t || null, abuts, ends, layers });
       } else if (part.type === 'kolonna') {
         const { a, b, H } = part;
         if (!need(a, b, H)) return errors.push(`${name}: kolonna tomonlari va balandligini kiriting`);
@@ -694,11 +800,12 @@
     const tiesFor = (length) => (settings.ties && settings.ties[length] != null ? settings.ties[length] : defaultTies(length));
     const shapeOf = new Map(shapes.map((s) => [s.part, s]));
     const lines = new Map();
-    const keyOf = (part, unit, axis, fixed, n) => [part, unit, axis, fixed, n].join('|');
+    const keyOf = (part, unit, axis, fixed, n, layer = 0) => [part, unit, axis, fixed, n, layer].join('|');
 
-    const add = (part, unit, axis, fixed, n, item) => {
-      const key = keyOf(part, unit, axis, fixed, n);
-      if (!lines.has(key)) lines.set(key, { part, unit, axis, fixed, n, items: [], joints: new Map() });
+    /* Har qatlam alohida chiziq: choklar va tortqi shu qatlam ichida */
+    const add = (part, unit, axis, fixed, n, item, level) => {
+      const key = keyOf(part, unit, axis, fixed, n, level.layer);
+      if (!lines.has(key)) lines.set(key, { part, unit, axis, fixed, n, layer: level.layer, y: level.y, H: level.H, items: [], joints: new Map() });
       lines.get(key).items.push(item);
     };
 
@@ -706,10 +813,11 @@
     for (const face of faces) {
       const { part, unit, x, z, ux, nx, nz } = face.place;
       if (shapeOf.get(part).type === 'plita') continue;
+      const level = { layer: face.place.layer || 0, y: face.place.y || 0, H: face.H };
       let at = ux ? x : z;
       for (const column of face.columns) {
         const pieces = column.pieces.map((p) => p.h);
-        add(part, unit, ux ? 'x' : 'z', ux ? z : x, ux ? nz : nx, { a: at, b: at + column.width, pieces, panel: true });
+        add(part, unit, ux ? 'x' : 'z', ux ? z : x, ux ? nz : nx, { a: at, b: at + column.width, pieces, panel: true }, level);
         pins += (pieces.length - 1) * pinsFor(column.width);
         at += column.width;
       }
@@ -719,8 +827,9 @@
       const size = corner.kind === 'ichki' ? corner.size : 0;
       const pieces = corner.pieces.map((p) => p.h);
       const angle = corner.kind === 'tashqi';
-      add(part, unit, 'x', z, sz, { a: Math.min(x, x + sx * size), b: Math.max(x, x + sx * size), pieces, angle });
-      add(part, unit, 'z', x, sx, { a: Math.min(z, z + sz * size), b: Math.max(z, z + sz * size), pieces, angle });
+      const level = { layer: corner.layer || 0, y: corner.y || 0, H: corner.H };
+      add(part, unit, 'x', z, sz, { a: Math.min(x, x + sx * size), b: Math.max(x, x + sx * size), pieces, angle }, level);
+      add(part, unit, 'z', x, sx, { a: Math.min(z, z + sz * size), b: Math.max(z, z + sz * size), pieces, angle }, level);
     }
 
     const total = (list) => list.reduce((sum, h) => sum + h, 0);
@@ -736,6 +845,14 @@
       }
     }
 
+    /* Qatlamlar orasidagi yotiq chok: yuqori qatlam apalavkalari pastki qatlam bilan bir tomonda ulanadi */
+    for (const line of lines.values()) {
+      if (!line.layer) continue;
+      const below = lines.get(keyOf(line.part, line.unit, line.axis, line.fixed, line.n, line.layer - 1));
+      if (!below) continue;
+      for (const item of line.items) if (item.panel) pins += pinsFor(item.b - item.a);
+    }
+
     /* Tortqi: uy poydevori va ikki tomonli devorda */
     const ties = new Map();
     const tiePoints = [];
@@ -745,7 +862,7 @@
       const longSide = shape.type === 'devor' && line.axis === 'x';
       if (line.n !== 1 || (!shape.walls && !longSide)) continue;
       const thickness = (shape.walls ? shape.walls[line.axis][line.fixed] : shape.t) || null;
-      const other = lines.get(keyOf(line.part, line.unit, line.axis, line.fixed - (thickness || DEFAULT_WALL), -1));
+      const other = lines.get(keyOf(line.part, line.unit, line.axis, line.fixed - (thickness || DEFAULT_WALL), -1, line.layer));
       if (!other) continue;
 
       const covers = (side, at) => side.items.some((item) => item.a < at && item.b > at);
@@ -758,11 +875,12 @@
         }
         const heights = [];
         let y = 0;
+        const lift = line.y; // qatlamning balandlik boshi
         for (const h of pieces) {
-          const inside = Math.min(h, shape.H - y); // faqat beton balandligida
+          const inside = Math.min(h, line.H - y); // faqat beton balandligida
           if (inside <= 0) break;
           const count = tiesFor(inside);
-          for (let k = 0; k < count; k++) heights.push(y + (inside * (k + 0.5)) / count);
+          for (let k = 0; k < count; k++) heights.push(lift + y + (inside * (k + 0.5)) / count);
           y += h;
         }
         ties.set(thickness, (ties.get(thickness) || 0) + heights.length);

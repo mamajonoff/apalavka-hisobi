@@ -26,6 +26,9 @@ Ochiq joyda taxta o'rniga apalavka tik qo'yilib to'ldiriladi: masalan 70 sm ga 6
 ## Yotqizib terish
 Balandlikka aniq teng chiqsa (60, yoki 40 + 20) yoki bitta apalavkaning o'zi yetsa yotqiziladi. 40 + 40 = 80 qilib oshirib terilmaydi — bunday holda tik qo'yiladi.
 
+## Bir tomonli qolip va qatlamlar
+Devor, Г, П va uy kartasida **Qolip tomoni va qatlamlar** bor. Har qatlam uchun tanlanadi: ikki tomonli, faqat ichki tomon yoki faqat tashqi tomon (to'g'ri devorda 1- yoki 2-tomon). Bir tomonli qolipda tortqi qo'yilmaydi, uchlar yopilmaydi. "+ Tepasiga qatlam qo'shish" bilan balandlik bo'yicha qismlarga bo'linadi: masalan pastki 240 sm bir tomonlama (orqasi tuproq), tepasida 60 sm ikki tomonlama. Tortqi faqat ikki tomonli qatlamda, qatlamlar orasidagi chokka shtir-pona qo'shiladi.
+
 ## Г va П shakldagi devor
 "Devor" kartasida shaklni tanlang. Uzunliklar tashqi tomondan, burchakdan boshlab o'lchanadi. Burchaklarda tashqi burchak, ichki burchakda 10 lik ichki burchak qo'yiladi; har bir uch alohida "Yopiladi" yoki "Devorga taqaladi" bo'ladi.
 
@@ -63,4 +66,4 @@ Hisobdan keyin "Qo'lda terish" oynasida tomonni tanlang yoki tepadan chizmada ap
 - `app.js`, `index.html`, `style.css` — interfeys
 - `manifest.webmanifest`, `sw.js` — saytga joylanganda telefonga o'rnatish uchun
 - `view3d.js` — 3D ko'rinish (tashqi kutubxonasiz)
-- Test: `node --test test/calc.test.js test/view3d.test.js test/plan.test.js test/pricing.test.js`
+- Test: `node --test test/calc.test.js test/view3d.test.js test/plan.test.js test/pricing.test.js test/layers.test.js`

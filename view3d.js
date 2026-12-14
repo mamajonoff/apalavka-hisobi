@@ -126,7 +126,8 @@
   function addOuterCorner(scene, x, z, sx, sz, corner, nameOf) {
     const out = DEPTH + 1.4;
     const back = 1.2; // apalavka ramkasi ustiga chiqib turadigan qismi
-    let y = 0;
+    const y0 = corner.y || 0; // qatlamning balandlik boshi
+    let y = y0;
     for (const piece of corner.pieces) {
       const top = y + piece.h - 0.6;
       const a = scene.box([x - sx * back, y, z + sz * DEPTH], [x + sx * out, top, z + sz * out], COLORS.outer);
@@ -140,24 +141,25 @@
       }
       y += piece.h;
     }
-    if (y < corner.H) {
-      const box = scene.box([x + sx * (DEPTH - 1), y, z + sz * (DEPTH - 1)], [x + sx * (DEPTH + 1), corner.H, z + sz * (DEPTH + 1)], COLORS.open);
+    if (y < y0 + corner.H) {
+      const box = scene.box([x + sx * (DEPTH - 1), y, z + sz * (DEPTH - 1)], [x + sx * (DEPTH + 1), y0 + corner.H, z + sz * (DEPTH + 1)], COLORS.open);
       scene.picks.push({ ...box, text: 'Bu yerga tashqi burchak yetmadi' });
     }
   }
 
   function addInnerCorner(scene, x, z, sx, sz, corner, nameOf) {
+    const y0 = corner.y || 0;
     let v = 0;
     for (const piece of corner.pieces) {
       const text = nameOf(piece.id);
       const style = { face: COLORS.inner, frame: COLORS.inner };
-      addPanel(scene, { P: [x, 0, z], U: [sx, 0, 0], V: [0, 1, 0], N: [0, 0, sz] }, 0, v, corner.size, piece.h, style, text);
-      addPanel(scene, { P: [x, 0, z], U: [0, 0, sz], V: [0, 1, 0], N: [sx, 0, 0] }, 0, v, corner.size, piece.h, style, text);
+      addPanel(scene, { P: [x, y0, z], U: [sx, 0, 0], V: [0, 1, 0], N: [0, 0, sz] }, 0, v, corner.size, piece.h, style, text);
+      addPanel(scene, { P: [x, y0, z], U: [0, 0, sz], V: [0, 1, 0], N: [sx, 0, 0] }, 0, v, corner.size, piece.h, style, text);
       scene.count(piece.id);
       v += piece.h;
     }
     if (v < corner.H) {
-      const box = scene.box([x, v, z], [x + sx * 2, corner.H, z + sz * 2], COLORS.open);
+      const box = scene.box([x, y0 + v, z], [x + sx * 2, y0 + corner.H, z + sz * 2], COLORS.open);
       scene.picks.push({ ...box, text: 'Bu yerga ichki burchak yetmadi' });
     }
   }
@@ -208,7 +210,7 @@
       const [cx, cz] = center(unit);
       const frame = shape.type === 'plita'
         ? { P: [cx + x, 20, cz + z], U: [1, 0, 0], V: [0, 0, 1], N: [0, -1, 0] }
-        : { P: [cx + x, 0, cz + z], U: [ux, 0, uz], V: [0, 1, 0], N: [nx, 0, nz] };
+        : { P: [cx + x, face.place.y || 0, cz + z], U: [ux, 0, uz], V: [0, 1, 0], N: [nx, 0, nz] };
       addFace(scene, frame, face, look);
     }
 
@@ -307,7 +309,9 @@
       rect(x, cz - half, x + side * 20, cz + half, rgb(COLORS.oldWall));
     }
 
-    for (const face of result.faces) {
+    /* Yuqoridan qaraganda eng yuqori qatlam ko'rinadi: pastdan tepaga chizamiz */
+    const byHeight = (a, b) => (a.place ? a.place.y || 0 : a.y || 0) - (b.place ? b.place.y || 0 : b.y || 0);
+    for (const face of [...result.faces].sort(byHeight)) {
       if (face.place.part !== shape.part) continue;
       const { unit, x, z, ux, uz, nx, nz } = face.place;
       const [cx, cz] = center(unit);
@@ -345,7 +349,7 @@
       if (u < face.L) strip(u, face.L, wood, face.L - u, 'add');
     }
 
-    for (const corner of result.corners) {
+    for (const corner of [...result.corners].sort(byHeight)) {
       if (corner.part !== shape.part) continue;
       const [cx, cz] = center(corner.unit);
       const x = cx + corner.x;

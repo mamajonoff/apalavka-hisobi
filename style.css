@@ -113,6 +113,11 @@ h2 { margin: 0 0 14px; font-size: 17px; letter-spacing: -0.01em; }
 h3 { margin: 0 0 8px; font-size: 13px; }
 h3.sub { margin-top: 18px; }
 
+.layers { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+.layers h3 { font-size: 14px; }
+.layer { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: end; margin-bottom: 10px; }
+.layer > label:only-child { grid-column: 1 / -1; }
+
 summary small { margin-left: 10px; font-weight: 500; color: var(--muted); }
 summary small.error { color: var(--danger); }
 .pricing td:nth-child(n+2), .pricing th:nth-child(n+2) { text-align: right; }

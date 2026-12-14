@@ -1,0 +1,143 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const { calculate, defaultPins } = require('../calc.js');
+const { buildScene, planSvg } = require('../view3d.js');
+
+const panel = (w, h = 120) => ({ id: 'p' + w, kind: 'panel', w, h, qty: 200 });
+const inventory = [
+  ...[60, 50, 40, 30, 20].map((w) => panel(w)),
+  { id: 'k', kind: 'burchak', w: 10, h: 120, qty: 100 },
+  { id: 't', kind: 'tashqi', w: 0, h: 120, qty: 100 },
+];
+const wall = (extra) => calculate([{ type: 'devor', L: 600, H: 240, t: 40, wall1: true, wall2: true, orientation: 'tik', ...extra }], inventory);
+const normals = (r) => r.faces.map((f) => f.place.nz).sort();
+const count = (r, kind) => r.corners.filter((c) => c.kind === kind).length;
+
+test('to\'g\'ri devor: ikki tomonli va bir tomonli (1- yoki 2-tomon)', () => {
+  assert.deepStrictEqual(normals(wall()), [-1, 1]);
+  assert.deepStrictEqual(normals(wall({ mode: 'inner' })), [1]);
+  assert.deepStrictEqual(normals(wall({ mode: 'outer' })), [-1]);
+  assert.deepStrictEqual(normals(wall({ sides: 1 })), [1]); // eski yozuv
+});
+
+test('bir tomonli devorda tortqi va juftlash yo\'q', () => {
+  const r = wall({ mode: 'outer' });
+  assert.deepStrictEqual(r.hardware.ties, []);
+  assert.strictEqual(r.hardware.unmatched, 0);
+  assert.strictEqual(r.missing, 0);
+});
+
+test('pastki 240 bir tomonli, tepasida 60 ikki tomonli: qatlamlar va tortqi balandligi', () => {
+  const r = wall({ mode: 'inner', up: [{ H: 60, mode: 'both' }] });
+  const at = (layer) => r.faces.filter((f) => f.place.layer === layer);
+  assert.strictEqual(at(0).length, 1);
+  assert.strictEqual(at(0)[0].H, 240);
+  assert.strictEqual(at(1).filter((f) => !f.special).length, 2);
+  assert.ok(at(1).every((f) => f.place.y === 240 && f.H === 60));
+  assert.strictEqual(r.shapes[0].H, 300);
+  /* tortqi faqat ikki tomonli qatlamda: 240 dan 300 gacha */
+  const heights = r.hardware.tiePoints.flatMap((t) => t.heights);
+  assert.ok(heights.length > 0);
+  assert.ok(heights.every((y) => y > 240 && y < 300), heights.join());
+  assert.strictEqual(r.hardware.unmatched, 0);
+  assert.strictEqual(r.missing, 0);
+});
+
+test("qatlamlar orasidagi yotiq chokka shtir-pona qo'shiladi", () => {
+  const layered = wall({ mode: 'inner', up: [{ H: 60, mode: 'both' }] });
+  const bottom = wall({ mode: 'inner' });
+  const top = wall({ H: 60 });
+  /* yuqori qatlamning pastki qatlam bilan bir yuzdagi (1-tomon) apalavkalari pastdan ulanadi */
+  const shared = layered.faces
+    .filter((f) => f.place.layer === 1 && f.place.nz === 1 && !f.special)
+    .flatMap((f) => f.columns.map((c) => defaultPins(c.width)))
+    .reduce((a, b) => a + b, 0);
+  assert.ok(shared > 0);
+  assert.strictEqual(layered.hardware.pins, bottom.hardware.pins + top.hardware.pins + shared);
+});
+
+test('devor uchi faqat ikki tomonli qatlamda yopiladi', () => {
+  const r = wall({ wall1: false, wall2: false, mode: 'inner', up: [{ H: 60, mode: 'both' }] });
+  const caps = r.faces.filter((f) => f.label.includes('devor uchi'));
+  assert.strictEqual(caps.length, 2);
+  assert.ok(caps.every((f) => f.place.layer === 1 && f.place.y === 240));
+  const angles = r.corners.filter((c) => c.kind === 'tashqi');
+  assert.strictEqual(angles.length, 4);
+  assert.ok(angles.every((c) => c.y === 240 && c.H === 60));
+  assert.strictEqual(r.shapes[0].ends, 2);
+});
+
+test('qatlam balandligi kiritilmasa xato', () => {
+  assert.strictEqual(wall({ up: [{ H: 0, mode: 'both' }] }).errors.length, 1);
+});
+
+test('Г devor: faqat tashqi yoki faqat ichki yuzga qolip', () => {
+  const g = (extra) => calculate([{ type: 'devor', form: 'g', L1: 400, L2: 300, t: 40, H: 120, ...extra }], inventory);
+  const both = g();
+  const outer = g({ mode: 'outer' });
+  const inner = g({ mode: 'inner' });
+  assert.strictEqual(outer.faces.length, 2);
+  assert.strictEqual(inner.faces.length, 2);
+  assert.deepStrictEqual([count(outer, 'tashqi'), count(outer, 'ichki')], [1, 0]); // tashqi burchakdagi 1 ta burchak
+  assert.deepStrictEqual([count(inner, 'tashqi'), count(inner, 'ichki')], [0, 1]); // botiq burchakdagi 1 ta ichki burchak
+  /* tashqi yuzlar: tashqi burchakdan uzoqlashadigan tomonda (markazdan uzoq) */
+  assert.ok(outer.faces.every((f) => f.label.includes('tashqi tomon')));
+  assert.ok(inner.faces.every((f) => f.label.includes('ichki tomon')));
+  assert.ok(both.faces.length > outer.faces.length + inner.faces.length);
+  for (const r of [outer, inner]) {
+    assert.deepStrictEqual(r.hardware.ties, []);
+    assert.strictEqual(r.missing, 0);
+  }
+});
+
+test('Г devor: pastki 240 tashqi tomonli, tepada 60 ikki tomonli', () => {
+  const r = calculate([{ type: 'devor', form: 'g', L1: 400, L2: 300, t: 40, H: 240, mode: 'outer', up: [{ H: 60, mode: 'both' }] }], inventory);
+  assert.strictEqual(r.errors.length, 0);
+  assert.ok(r.faces.filter((f) => f.place.layer === 0).every((f) => f.label.includes('tashqi tomon')));
+  assert.ok(r.hardware.tiePoints.length > 0 && r.hardware.tiePoints.every((t) => t.heights.every((y) => y > 240)));
+  assert.strictEqual(r.hardware.unmatched, 0);
+});
+
+test('uy: faqat ichki yoki faqat tashqi yuzlarga qolip', () => {
+  const house = { type: 'reja', H: 120, cols: [400, 400], vw: [40, 40, 40], rows: [500], hw: [40, 40], cells: [[true, true]], open: [] };
+  const run = (extra) => calculate([{ ...house, ...extra }], inventory);
+  const inner = run({ mode: 'inner' });
+  const outer = run({ mode: 'outer' });
+  assert.strictEqual(inner.faces.length, 8); // 2 xona x 4 devor
+  assert.deepStrictEqual([count(inner, 'tashqi'), count(inner, 'ichki')], [0, 8]);
+  assert.strictEqual(outer.faces.length, 4); // 4 ta tashqi devor
+  assert.deepStrictEqual([count(outer, 'tashqi'), count(outer, 'ichki')], [4, 0]);
+  assert.ok(run({}).faces.length > inner.faces.length + outer.faces.length);
+});
+
+test('uy: pastki qatlam tashqi tomonli, tepasi ikki tomonli', () => {
+  const house = { type: 'reja', H: 200, mode: 'outer', up: [{ H: 60, mode: 'both' }], cols: [400], vw: [40, 40], rows: [500], hw: [40, 40], cells: [[true]], open: [] };
+  const r = calculate([house], inventory);
+  assert.strictEqual(r.errors.length, 0);
+  assert.strictEqual(r.shapes[0].H, 260);
+  assert.strictEqual(r.faces.filter((f) => f.place.layer === 0).length, 4);
+  assert.ok(r.faces.filter((f) => f.place.layer === 1).length > 4);
+  assert.strictEqual(r.hardware.unmatched, 0);
+});
+
+test("qatlamli devorning 3D va tepadan chizmasi xatosiz, tepasi qatlamlar yig'indisidan past emas", () => {
+  const r = wall({ mode: 'inner', up: [{ H: 60, mode: 'both' }], wall1: false, wall2: false, t: 40 });
+  const plan = planSvg(r, 0);
+  assert.ok(!/NaN|undefined/.test(plan.markup));
+  const scene = buildScene(r, (id) => id, null);
+  assert.ok(scene.boxes.every((b) => [...b.min, ...b.max].every(Number.isFinite)));
+  /* 120 lik apalavka va burchak 60 lik qatlamdan tepaga chiqib turadi, lekin 300 dan pastga tushmaydi */
+  const top = Math.max(...scene.boxes.map((b) => b.max[1]));
+  assert.ok(top >= 299.5, `balandlik ${top}`);
+});
+
+test("qo'lda terish yuqori qatlam yuzida ham saqlanadi", () => {
+  const base = wall({ mode: 'inner', up: [{ H: 60, mode: 'both' }] });
+  const face = base.faces.find((f) => f.place.layer === 1 && f.place.nz === 1 && !f.special);
+  const manual = { [face.key]: [[{ id: 'p20', turned: false }]] };
+  const r = wall({ mode: 'inner', up: [{ H: 60, mode: 'both' }], manual });
+  const hand = r.faces.find((f) => f.manual);
+  assert.ok(hand && hand.place.layer === 1);
+  assert.strictEqual(hand.columns.length, 1);
+  assert.notStrictEqual(face.key, base.faces.find((f) => f.place.layer === 0).key);
+});

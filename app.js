@@ -341,6 +341,7 @@
       fields: [['H', 'Balandligi (sm)', 1]],
       orientation: true,
       editor: true,
+      layers: true,
     },
     devor: {
       title: 'Devor',
@@ -352,6 +353,7 @@
       hintFor: (part) => (part.form === 'g' || part.form === 'p' ? "Uzunliklar tashqi tomondan, burchakdan boshlab o'lchanadi." : null),
       sides: true,
       orientation: true,
+      layers: true,
     },
     kolonna: {
       title: 'Kolonna',
@@ -509,6 +511,64 @@
     return box;
   }
 
+  /* ---------- Qolip tomoni va qatlamlar ---------- */
+
+  const baseMode = (part) => part.mode || ((part.sides || 2) === 1 ? 'inner' : 'both');
+  const isStraight = (part) => part.type === 'devor' && part.form !== 'g' && part.form !== 'p';
+  const modeNames = (part) => (isStraight(part)
+    ? { both: 'Ikki tomonli', inner: 'Faqat 1-tomon', outer: 'Faqat 2-tomon' }
+    : { both: 'Ikki tomonli', inner: 'Faqat ichki tomon', outer: 'Faqat tashqi tomon' });
+  const anyBoth = (part) => [baseMode(part), ...(part.up || []).map((layer) => layer.mode || 'both')].includes('both');
+
+  /* Pastki qatlam (asosiy balandlik) va tepasiga qo'shiladigan qatlamlar: har birining qolip tomoni alohida */
+  function layersEditor(part) {
+    const names = modeNames(part);
+    const options = (value) => Object.entries(names).map(([id, text]) => el('option', { value: id, selected: id === value }, text));
+    const total = el('p', { class: 'hint' });
+    const refresh = () => {
+      const sum = (part.H || 0) + (part.up || []).reduce((s, layer) => s + (layer.H || 0), 0);
+      total.textContent = `Jami balandlik: ${sum} sm. Bir tomonli qatlamda tortqi qo'yilmaydi.`;
+    };
+    const change = () => { save(); clearResult(); renderParts(); };
+
+    const rows = (part.up || []).map((layer, i) => el('div', { class: 'layer' },
+      el('label', null, `${i + 2}-qatlam, balandligi (sm)`, el('input', {
+        inputmode: 'decimal', value: layer.H || '',
+        oninput: (e) => {
+          const value = Math.round(toNumber(e.target.value));
+          const ok = Number.isFinite(value) && value > 0 && value <= LIMIT_CM;
+          e.target.classList.toggle('invalid', e.target.value.trim() !== '' && !ok);
+          layer.H = ok ? value : 0;
+          save(); clearResult(); refresh();
+        },
+      })),
+      el('label', null, 'Qolip', el('select', {
+        'aria-label': `${i + 2}-qatlam qolip tomoni`,
+        onchange: (e) => { layer.mode = e.target.value; change(); },
+      }, options(layer.mode || 'both'))),
+      el('button', {
+        type: 'button', class: 'remove', 'aria-label': `${i + 2}-qatlamni o'chirish`,
+        onclick: () => { part.up.splice(i, 1); change(); },
+      }, '✕')));
+
+    refresh();
+    return el('div', { class: 'layers' },
+      el('h3', null, 'Qolip tomoni va qatlamlar'),
+      el('div', { class: 'layer' },
+        el('label', null, '1-qatlam (pastki), qolip', el('select', {
+          'aria-label': '1-qatlam qolip tomoni',
+          onchange: (e) => { part.mode = e.target.value; change(); },
+        }, options(baseMode(part))))),
+      rows,
+      el('div', { class: 'tools' },
+        el('button', {
+          type: 'button',
+          onclick: () => { part.up = [...(part.up || []), { H: 60, mode: 'both' }]; change(); },
+        }, "+ Tepasiga qatlam qo'shish")),
+      el('p', { class: 'hint' }, "Masalan: pastki 240 sm bir tomonlama (orqasi tuproq), tepasida 60 sm ikki tomonlama."),
+      total);
+  }
+
   function renderParts() {
     const box = $('#parts');
     box.replaceChildren(...state.parts.map((part, index) => {
@@ -536,8 +596,7 @@
           if (part.form === 'p') Object.assign(part, { sides: 2, L1: part.L1 || 250, L2: part.L2 || 400, L3: part.L3 || 250, H: part.H || 60 });
           save(); renderParts();
         }));
-        if (!shaped) inputs.push(select(part, 'sides', 'Necha tomoni', [[2, 'Ikki tomoni'], [1, 'Bir tomoni']], renderParts));
-        if (shaped || (part.sides || 2) === 2) {
+        if (anyBoth(part)) {
           const names = part.form === 'g' ? ['1-uchi (yotiq devor)', '2-uchi (tik devor)']
             : part.form === 'p' ? ['Chap devor uchi', "O'ng devor uchi"] : ['Chap uchi', "O'ng uchi"];
           for (const [key, label] of [['wall1', names[0]], ['wall2', names[1]]]) {
@@ -561,6 +620,7 @@
           }, '✕')),
         (type.hint || (type.hintFor && type.hintFor(part))) && el('p', { class: 'hint' }, type.hint || type.hintFor(part)),
         el('div', { class: 'fields' }, inputs),
+        type.layers ? layersEditor(part) : null,
         type.editor ? planEditor(part) : null);
     }));
     $('#calculate').hidden = !state.parts.length;
@@ -570,7 +630,6 @@
     button.addEventListener('click', () => {
       const type = button.dataset.add;
       const part = { type, orientation: 'avto', ...(type === 'reja' ? samplePlan() : {}) };
-      if (type === 'devor') part.sides = 2;
       for (const [key, , , initial] of (TYPES[type].fieldsFor ? TYPES[type].fieldsFor(part) : TYPES[type].fields)) if (initial) part[key] = initial;
       state.parts.push(part);
       save(); renderParts(); clearResult();
@@ -734,6 +793,10 @@
     ];
     for (const s of result.shapes.filter((x) => x.type === 'devor' && x.ends)) {
       rules.push(`${s.part + 1}-qism: ${s.ends === 2 ? 'ikkala uchi' : 'bir uchi'} yopiladi — har uchga ${s.t} sm apalavka va 2 ta tashqi burchak.`);
+    }
+    for (const s of result.shapes.filter((x) => x.layers && (x.layers.length > 1 || x.layers[0].mode !== 'both'))) {
+      const names = modeNames(state.parts[s.part]);
+      rules.push(`${s.part + 1}-qism, qatlamlar (pastdan): ${s.layers.map((layer) => `${layer.H} sm — ${names[layer.mode].toLowerCase()}`).join('; ')}.`);
     }
     const stockText = (row) =>
       row.have == null ? '—' : row.have < row.need ? `${row.need - row.have} dona yetmaydi` : `${row.have - row.need} qoladi`;
