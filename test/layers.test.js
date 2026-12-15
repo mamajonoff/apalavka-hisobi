@@ -143,13 +143,26 @@ test("qo'lda terish yuqori qatlam yuzida ham saqlanadi", () => {
 });
 
 test("kolonna: ro'baro' yuzlarning bir joyidagi chokdan tortqi o'tadi", () => {
-  const r = calculate([{ type: 'kolonna', a: 200, b: 120, H: 120 }], inventory);
+  const stock = [...inventory, ...[120, 200].map((h) => ({ id: 'tq' + h, kind: 'tortqi', w: 0, h, qty: 50 }))];
+  const r = calculate([{ type: 'kolonna', a: 200, b: 120, H: 120 }], stock);
   assert.strictEqual(r.errors.length, 0);
   assert.strictEqual(r.hardware.unmatched, 0);
   assert.ok(r.hardware.tiePoints.length > 0);
   const along = (axis) => r.hardware.tiePoints.filter((t) => t.axis === axis).map((t) => Math.abs(t.from - t.to));
   assert.ok(along('x').every((len) => len === 120)); // 200 tomonidagi chokdan 120 kesim bo'ylab
   assert.ok(along('z').every((len) => len === 200));
-  const lengths = r.hardware.ties.map((t) => t.length);
-  assert.ok(lengths.every((len) => len === 120 || len === 200), lengths.join());
+  assert.deepStrictEqual(r.hardware.noTie, []);
+});
+
+test("omborda uzunligi yo'q tortqi qo'yilmaydi", () => {
+  const stock = [...inventory, { id: 'tq120', kind: 'tortqi', w: 0, h: 120, qty: 50 }];
+  const r = calculate([{ type: 'kolonna', a: 200, b: 120, H: 120 }], stock);
+  assert.ok(r.hardware.tiePoints.length > 0);
+  assert.ok(r.hardware.tiePoints.every((t) => Math.abs(t.from - t.to) === 120));
+  assert.deepStrictEqual(r.hardware.ties.map((t) => t.length), [120]);
+  assert.ok(r.hardware.noTie.length === 1 && r.hardware.noTie[0].length === 200 && r.hardware.noTie[0].joints > 0);
+  /* omborga tortqi kiritilmagan bo'lsa ham doimiy razmerlardan tashqari (150, 200) qo'yilmaydi */
+  const none = calculate([{ type: 'kolonna', a: 150, b: 200, H: 120 }], inventory);
+  assert.deepStrictEqual(none.hardware.ties, []);
+  assert.ok(none.hardware.noTie.length === 2);
 });

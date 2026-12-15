@@ -786,7 +786,7 @@
       ...(result.hardware.pins ? [{ name: 'Shtir va pona', need: result.hardware.pins, have: have('shtir') }] : []),
       ...result.hardware.ties.map(({ length, count }) => ({
         name: length == null ? "Tortqi (devor qalinligi kiritilmagan)"
-          : `Tortqi ${length} sm${Calc.TIE_SIZES.includes(length) ? '' : " (bunday uzunlik yo'q)"}`,
+          : `Tortqi ${length} sm`,
         need: count,
         have: length == null ? null : have('tortqi', length),
       })),
@@ -847,6 +847,12 @@
             el('td', null, row.name),
             el('td', null, el('b', null, `${row.need} dona`)),
             el('td', { class: row.have != null && row.have < row.need ? 'error' : null }, stockText(row)))))));
+    }
+    if (result.hardware.noTie.length) {
+      summary.append(el('div', { class: 'warn' },
+        el('b', null, "Omborda uzunligi yo'q tortqi qo'yilmadi:"),
+        el('ul', null, result.hardware.noTie.map((t) => el('li', null, `${t.length} sm tortqi — ${t.joints} ta chokka qo'yilmadi`))),
+        el('p', null, "Omborim bo'limida shu uzunlikdagi tortqini qo'shsangiz, hisobga kiradi.")));
     }
     if (result.hardware.unmatched) {
       summary.append(el('div', { class: 'warn' },

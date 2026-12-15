@@ -857,6 +857,7 @@
     const ties = new Map();
     const tiePoints = [];
     let unmatched = 0;
+    const noTie = new Map(); // omborda uzunligi yo'q tortqi: uzunlik -> chok soni
     for (const line of lines.values()) {
       const shape = shapeOf.get(line.part);
       const longSide = shape.type === 'devor' && line.axis === 'x';
@@ -873,6 +874,10 @@
       for (const [at, pieces] of line.joints) {
         if (!other.joints.has(at)) {
           if (covers(other, at)) unmatched++;
+          continue;
+        }
+        if (thickness != null && settings.tieLengths && !settings.tieLengths.includes(thickness)) {
+          noTie.set(thickness, (noTie.get(thickness) || 0) + 1);
           continue;
         }
         const heights = [];
@@ -898,6 +903,7 @@
       ties: [...ties].map(([length, count]) => ({ length, count })).sort((a, b) => a.length - b.length),
       tiePoints,
       unmatched,
+      noTie: [...noTie].map(([length, joints]) => ({ length, joints })).sort((a, b) => a.length - b.length),
     };
   }
 
@@ -974,7 +980,10 @@
 
   function calculate(parts, inventory, settings) {
     const result = run(parts, inventory, false);
-    result.hardware = hardware(result.faces, result.corners, result.shapes, settings);
+    /* Tortqi faqat omborda bor uzunlikda qo'yiladi (omborga kiritilmagan bo'lsa, doimiy razmerlar) */
+    const owned = inventory.filter((i) => i.kind === 'tortqi' && i.h > 0).map((i) => i.h);
+    const tieLengths = owned.length ? owned : TIE_SIZES;
+    result.hardware = hardware(result.faces, result.corners, result.shapes, { tieLengths, ...settings });
     result.shortage = [];
 
     /* Ombor cheksiz bo'lganda yaxshiroq yopilsa, demak apalavka yetmayapti */
