@@ -371,7 +371,15 @@
     },
     plita: {
       title: 'Monolit',
-      fields: [['A', 'Uzunligi (m)', 100], ['B', 'Eni (m)', 100], ['count', 'Nechta xona', 0, 1]],
+      fieldsFor: (part) => {
+        const onto = part.onto !== undefined && part.onto !== null && part.onto !== '';
+        return [
+          ...(onto && part.size !== 'qol' ? [] : [['A', 'Uzunligi (m)', 100], ['B', 'Eni (m)', 100]]),
+          ...(part.rim || part.beam ? [[ 'T', part.beam ? 'Regil balandligi (sm)' : 'Plita qalinligi (sm)', 1]] : []),
+          ...(onto ? [] : [['count', 'Nechta xona', 0, 1]]),
+        ];
+      },
+      slab: true,
     },
   };
 
@@ -614,6 +622,18 @@
           }
         }
       }
+      if (type.slab) {
+        const others = state.parts.map((p, i) => [i, p]).filter(([i, p]) => i !== index && (p.type !== 'plita' || p.beam));
+        const onto = part.onto !== undefined && part.onto !== null && part.onto !== '';
+        inputs.unshift(select(part, 'onto', 'Qayerda turadi',
+          [['', "Yerda, alohida (plitalar orasiga yamalgan)"], ...others.map(([i, p]) => [i, `${i + 1}-qism tepasida: ${p.beam ? 'Regil' : TYPES[p.type].title}`])], renderParts));
+        if (onto) {
+          inputs.splice(1, 0, select(part, 'size', "Monolit o'lchami",
+            [['kontur', 'Pastdagi qism konturi bilan bir xil'], ['qol', "O'zim kiritaman"]], renderParts));
+        }
+        if (!part.beam) inputs.push(select(part, 'rim', 'Chetiga tik qolip',
+          [[false, "Yo'q"], [true, 'Bor (plita qalinligicha)']], renderParts));
+      }
       if (type.align) {
         inputs.push(select(part, 'align', 'Devor kolonnaga qanday ulanadi',
           [['markaz', "Kolonnaning o'rtasiga"], ['1', 'Old yuziga tekis'], ['2', 'Orqa yuziga tekis']]));
@@ -630,7 +650,7 @@
       return el('div', { class: 'card' },
         el('div', { class: 'card-head' },
           el('span', { class: 'badge' }, String(index + 1)),
-          el('h2', null, type.title),
+          el('h2', null, part.beam ? 'Regil' : type.title),
           el('button', {
             type: 'button', class: 'remove', 'aria-label': `${index + 1}-qismni o'chirish`,
             onclick: () => { state.parts.splice(index, 1); save(); renderParts(); clearResult(); },
@@ -645,8 +665,8 @@
 
   document.querySelectorAll('[data-add]').forEach((button) => {
     button.addEventListener('click', () => {
-      const type = button.dataset.add;
-      const part = { type, orientation: 'avto', ...(type === 'reja' ? samplePlan() : {}) };
+      const type = button.dataset.add === 'regil' ? 'plita' : button.dataset.add;
+      const part = { type, orientation: 'avto', ...(type === 'reja' ? samplePlan() : {}), ...(button.dataset.add === 'regil' ? { beam: true, size: 'qol' } : {}) };
       for (const [key, , , initial] of (TYPES[type].fieldsFor ? TYPES[type].fieldsFor(part) : TYPES[type].fields)) if (initial) part[key] = initial;
       state.parts.push(part);
       save(); renderParts(); clearResult();
@@ -724,7 +744,7 @@
     const tabs = el('div', { class: 'segments' });
     const counts = el('ul', { class: 'counts' });
     const modes = el('div', { class: 'segments' });
-    let current = numbers[0];
+    let current = result.shapes.some((s) => s.onto != null) ? null : numbers[0];
 
     /* Hozir ko'rinib turgan narsalar ro'yxati: rang, razmer, soni */
     function listCounts(scene) {
@@ -1199,7 +1219,7 @@
     return el('div', { class: 'card' },
       el('h2', null, 'Tepadan chizma'),
       drawingsOfParts.map(({ shape, holder }) => [
-        el('h3', null, `${shape.part + 1}-qism: ${TYPES[shape.type].title}`),
+        el('h3', null, `${shape.part + 1}-qism: ${shape.beam ? 'Regil' : TYPES[shape.type].title}`),
         holder,
       ]).flat(),
       el('div', { class: 'tools zoom' },

@@ -208,14 +208,17 @@
   function addShape(scene, shape, left, result, look) {
     const { nameOf } = look;
     const center = layout(shape, left);
+    /* Yerdagi monolit tomga ko'tarib ko'rsatiladi; boshqa qismning tepasida uning balandligida turadi */
+    const lift = shape.type === 'plita' && shape.onto == null ? 20 : 0;
 
     for (const face of result.faces) {
       if (face.place.part !== shape.part) continue;
       const { unit, x, z, ux, uz, nx, nz } = face.place;
       const [cx, cz] = center(unit);
-      const frame = shape.type === 'plita'
-        ? { P: [cx + x, 20, cz + z], U: [1, 0, 0], V: [0, 0, 1], N: [0, -1, 0] }
-        : { P: [cx + x, face.place.y || 0, cz + z], U: [ux, 0, uz], V: [0, 1, 0], N: [nx, 0, nz] };
+      const flat = shape.type === 'plita' && !face.place.rim;
+      const frame = flat
+        ? { P: [cx + x, (face.place.y || 0) + lift, cz + z], U: [1, 0, 0], V: [0, 0, 1], N: [0, -1, 0] }
+        : { P: [cx + x, (face.place.y || 0) + lift, cz + z], U: [ux, 0, uz], V: [0, 1, 0], N: [nx, 0, nz] };
       addFace(scene, frame, face, look);
     }
 
@@ -223,7 +226,7 @@
       if (corner.part !== shape.part) continue;
       const [cx, cz] = center(corner.unit);
       const add = corner.kind === 'tashqi' ? addOuterCorner : addInnerCorner;
-      add(scene, cx + corner.x, cz + corner.z, corner.sx, corner.sz, corner, nameOf);
+      add(scene, cx + corner.x, cz + corner.z, corner.sx, corner.sz, lift ? { ...corner, y: (corner.y || 0) + lift } : corner, nameOf);
     }
 
     /* Г va П devorning taqaladigan uchlaridagi mavjud devor */
@@ -322,7 +325,7 @@
       const [cx, cz] = center(unit);
       let u = 0;
 
-      if (shape.type === 'plita') {
+      if (shape.type === 'plita' && !face.place.rim) {
         for (const column of face.columns) {
           let v = 0;
           for (const piece of column.pieces) {
@@ -394,8 +397,20 @@
   function buildScene(result, nameOf, only, colorOf) {
     const scene = createScene();
     let left = 0;
+    const lefts = new Map(); // qism -> chap chekka, markaz
+    const chosen = result.shapes.find((s) => s.part === only);
     for (const shape of result.shapes) {
-      if (only != null && shape.part !== only) continue;
+      /* Tanlangan qism bilan birga uning ustidagi yoki ostidagi qism ham ko'rinadi */
+      const related = shape.part === only || shape.onto === only || (chosen && chosen.onto === shape.part);
+      if (only != null && !related) continue;
+      const base = shape.onto != null ? lefts.get(shape.onto) : null;
+      if (base) {
+        /* Boshqa qismning tepasida: markazlari ustma-ust */
+        lefts.set(shape.part, { center: base.center });
+        addShape(scene, shape, base.center - widthOf(shape) / 2, result, { nameOf, colorOf });
+        continue;
+      }
+      lefts.set(shape.part, { left, center: left + widthOf(shape) / 2 });
       addShape(scene, shape, left, result, { nameOf, colorOf });
       left += widthOf(shape) + 60;
     }

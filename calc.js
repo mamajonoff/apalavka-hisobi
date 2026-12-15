@@ -614,6 +614,26 @@
     });
   }
 
+  /* Qismning beton konturi (eni x chuqurligi) va balandligi: ustiga monolit qo'yish uchun */
+  function heightOf(part, parts, depth = 0) {
+    if (part.type === 'plita') {
+      const below = part.onto !== undefined && part.onto !== null && part.onto !== '' && depth < 5 ? parts[Number(part.onto)] : null;
+      return (below ? heightOf(below, parts, depth + 1) : 0) + (part.beam || part.rim ? part.T || 0 : 0);
+    }
+    return (part.H || 0) + (part.up || []).reduce((sum, layer) => sum + (layer.H || 0), 0);
+  }
+  function outlineOf(part, parts) {
+    if (part.type === 'plita' && part.beam) return { A: part.A, B: part.B };
+    const sum = (list) => (list || []).reduce((total, v) => total + v, 0);
+    if (part.type === 'karkas') return { A: part.N * part.a + (part.N - 1) * part.S, B: part.b };
+    if (part.type === 'kolonna') return { A: part.a, B: part.b };
+    if (part.type === 'devor' && part.form !== 'g' && part.form !== 'p') return { A: part.L, B: part.t };
+    if (part.type === 'devor' && part.form === 'g') return { A: part.L1, B: part.L2 };
+    if (part.type === 'devor' && part.form === 'p') return { A: part.L2, B: Math.max(part.L1, part.L3) };
+    if (part.type === 'reja') return { A: sum(part.cols) + sum(part.vw), B: sum(part.rows) + sum(part.hw) };
+    return null;
+  }
+
   /*
    * Ish qismlarini bo'laklarga ajratish. Har bo'lakning joyi qism markaziga nisbatan:
    * (x, z) — boshlanish nuqtasi, (ux, uz) — uzunlik yo'nalishi, (nx, nz) — betondan tashqariga.
@@ -794,13 +814,43 @@
         }
         shapes.push({ part: index, type: part.type, a, b, H, count, tieMode: part.tieMode === 'both' ? 'both' : 'short' });
       } else if (part.type === 'plita') {
-        const { A, B } = part;
+        /* Monolit: yerda alohida yoki boshqa qismning (kolonna, devor, uy) tepasida; chetiga tik qolip ixtiyoriy */
+        const hasTarget = part.onto !== undefined && part.onto !== null && part.onto !== '';
+        const target = hasTarget ? parts[Number(part.onto)] : null;
+        if (hasTarget && (!target || target === part || (target.type === 'plita' && !target.beam))) return errors.push(`${name}: monolit qo'yiladigan qism topilmadi`);
+        const y0 = target ? heightOf(target, parts) : 0;
+        let { A, B } = part;
+        if (target && part.size !== 'qol') {
+          const o = outlineOf(target, parts);
+          if (!o) return errors.push(`${name}: bu qismning konturini olib bo'lmaydi, o'lchamni o'zingiz kiriting`);
+          ({ A, B } = o);
+        }
         if (!need(A, B)) return errors.push(`${name}: uzunlik va enini kiriting`);
-        const count = part.count || 1;
+        /* Regil (to'sin): faqat uzun tomonlarida tik qolip, ikki yoni tortqi bilan tortiladi */
+        const beam = Boolean(part.beam);
+        const rim = beam || Boolean(part.rim);
+        const T = part.T;
+        if (rim && !need(T)) return errors.push(`${name}: ${beam ? "regil balandligini" : 'plita qalinligini'} kiriting (tik qolip uchun)`);
+        const count = target ? 1 : part.count || 1;
+        level = { y: y0, index: 0 };
         for (let unit = 0; unit < count; unit++) {
           segment(A, B, [at(unit, 'monolit', -A / 2, -B / 2, 1, 0, 0, 0)], { mayExceed: false });
+          if (rim) {
+            /* Plita chetidagi tik qolip: plita qalinligicha, tashqariga qaragan */
+            const side = (label, x, z, ux, uz, nx, nz) => {
+              const place = at(unit, label, x, z, ux, uz, nx, nz);
+              place.place.rim = true;
+              return place;
+            };
+            segment(A, T, [side('monolit chet (uzunligi)', -A / 2, B / 2, 1, 0, 0, 1), side('monolit chet (uzunligi)', -A / 2, -B / 2, 1, 0, 0, -1)], {});
+            if (!beam) {
+              segment(B, T, [side('monolit chet (eni)', A / 2, -B / 2, 0, 1, 1, 0), side('monolit chet (eni)', -A / 2, -B / 2, 0, 1, -1, 0)], {});
+              outerCorners(unit, A, B, T);
+            }
+          }
         }
-        shapes.push({ part: index, type: part.type, A, B, count });
+        level = { y: 0, index: 0 };
+        shapes.push({ part: index, type: part.type, A, B, count, y0, onto: target ? Number(part.onto) : null, rim, beam, T: rim ? T : 0, H: rim ? T : 0 });
       }
     });
 
@@ -829,7 +879,7 @@
     let pins = 0;
     for (const face of faces) {
       const { part, unit, x, z, ux, nx, nz } = face.place;
-      if (shapeOf.get(part).type === 'plita') continue;
+      if (shapeOf.get(part).type === 'plita' && !face.place.rim) continue;
       const level = { layer: face.place.layer || 0, y: face.place.y || 0, H: face.H };
       let at = ux ? x : z;
       for (const column of face.columns) {
@@ -879,11 +929,12 @@
       const shape = shapeOf.get(line.part);
       const longSide = shape.type === 'devor' && line.axis === 'x';
       const column = shape.type === 'kolonna';
-      if (line.n !== 1 || (!shape.walls && !longSide && !column)) continue;
+      const beamSide = shape.beam && line.axis === 'x';
+      if (line.n !== 1 || (!shape.walls && !longSide && !column && !beamSide)) continue;
       /* Kolonnada tortqi ro'baro' yuzlarni kolonna kesimi bo'ylab tortadi: x chizig'ida b, z chizig'ida a */
       /* Kolonnada sukut bo'yicha tortqi parallel, faqat qisqa kesim bo'ylab; 'both' — ikkala yo'nalishda, balandligi siljitilgan */
       if (column && shape.tieMode !== 'both' && line.axis !== (shape.b <= shape.a ? 'x' : 'z')) continue;
-      const thickness = (column ? (line.axis === 'x' ? shape.b : shape.a) : shape.walls ? shape.walls[line.axis][line.fixed] : shape.t) || null;
+      const thickness = (beamSide ? shape.B : column ? (line.axis === 'x' ? shape.b : shape.a) : shape.walls ? shape.walls[line.axis][line.fixed] : shape.t) || null;
       const other = lines.get(keyOf(line.part, line.unit, line.axis, line.fixed - (thickness || DEFAULT_WALL), -1, line.layer));
       if (!other) continue;
 

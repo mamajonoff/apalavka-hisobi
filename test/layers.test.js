@@ -203,3 +203,46 @@ test("kolonna + devor: devor kolonnaga ulanadi, 10 sm li ichki burchaklar, tortq
   }
   assert.strictEqual(calculate([{ type: 'karkas', a: 60, b: 60, t: 80, S: 300, N: 2, H: 120 }], stock).errors.length, 1);
 });
+
+test("monolit kolonna-devor tepasida: kontur, balandlik va chetiga tik qolip", () => {
+  const stock = [...inventory, panel(10), panel(120), { id: 'tq40', kind: 'tortqi', w: 0, h: 40, qty: 99 }];
+  const frame = { type: 'karkas', a: 60, b: 60, t: 40, S: 300, N: 2, H: 240 };
+  const r = calculate([frame, { type: 'plita', onto: 0, rim: true, T: 20 }], stock);
+  assert.strictEqual(r.errors.length, 0, r.errors.join());
+  const slab = r.shapes.find((s) => s.type === 'plita');
+  assert.deepStrictEqual([slab.A, slab.B, slab.y0, slab.onto], [420, 60, 240, 0]);
+  const rim = r.faces.filter((f) => f.place.part === 1 && f.place.rim);
+  assert.strictEqual(rim.length, 4);
+  assert.ok(rim.every((f) => f.place.y === 240 && f.H === 20));
+  assert.strictEqual(r.corners.filter((c) => c.part === 1).length, 4);
+  /* qo'lda o'lcham: pastdagi konturga bog'liq emas */
+  const own = calculate([frame, { type: 'plita', onto: 0, size: 'qol', A: 500, B: 200 }], stock);
+  assert.deepStrictEqual([own.shapes[1].A, own.shapes[1].B, own.shapes[1].y0], [500, 200, 240]);
+  /* 3D: monolit pastdagi qismning markazida, balandligida */
+  const scene = buildScene(r, (id) => id, null);
+  assert.ok(scene.boxes.every((b) => [...b.min, ...b.max].every(Number.isFinite)));
+  assert.ok(Math.max(...scene.boxes.map((b) => b.max[1])) >= 260);
+  assert.ok(!/NaN|undefined/.test(planSvg(r, 1).markup));
+  /* yerda alohida monolit o'zgarmaydi */
+  const alone = calculate([{ type: 'plita', A: 400, B: 300 }], stock);
+  assert.strictEqual(alone.faces.length, 1);
+  assert.strictEqual(calculate([{ type: 'plita', onto: 5, A: 100, B: 100 }], stock).errors.length, 1);
+});
+
+test("regil: kolonnalar tepasida, ikki uzun yoni tortqi bilan tortiladi, tepasida monolit", () => {
+  const stock = [...inventory, panel(10), panel(120), { id: 'tq30', kind: 'tortqi', w: 0, h: 30, qty: 99 }, { id: 'tq60', kind: 'tortqi', w: 0, h: 60, qty: 99 }];
+  const frame = { type: 'karkas', a: 60, b: 60, t: 40, S: 300, N: 2, H: 240 };
+  const beam = { type: 'plita', beam: true, onto: 0, size: 'qol', A: 420, B: 30, T: 60 };
+  const r = calculate([frame, beam, { type: 'plita', onto: 1, size: 'qol', A: 500, B: 300, rim: true, T: 20 }], stock);
+  assert.strictEqual(r.errors.length, 0, r.errors.join());
+  const [, b, slab] = r.shapes;
+  assert.deepStrictEqual([b.y0, b.beam, slab.y0], [240, true, 300]); // monolit regil ustida
+  const sides = r.faces.filter((f) => f.place.part === 1 && f.place.rim);
+  assert.strictEqual(sides.length, 2);
+  assert.ok(sides.every((f) => f.H === 60 && f.place.y === 240));
+  assert.strictEqual(r.corners.filter((c) => c.part === 1).length, 0);
+  const own = r.hardware.tiePoints.filter((t) => t.part === 1);
+  assert.ok(own.length > 0 && own.every((t) => Math.abs(t.from - t.to) === 30));
+  const scene = buildScene(r, (id) => id, null);
+  assert.ok(scene.boxes.every((x) => [...x.min, ...x.max].every(Number.isFinite)));
+});

@@ -58,7 +58,9 @@ Hisobdan keyin "Qo'lda terish" oynasida tomonni tanlang yoki tepadan chizmada ap
 - Ichki burchak uyning har bir ichki burchagiga qo'yiladi; yetmasa dastur aytadi.
 - **Shtir va pona:** yonma-yon, burchak bilan va ustma-ust choklarga. **Tortqi:** uy va ikki tomonli devorda, qarama-qarshi choklarga; uzunligi devor qalinligiga teng.
 - Bitta chokka nechta ketishi "Omborim" bo'limidagi jadvaldan o'zgartiriladi (120 sm tik chok: 7 shtir, 3 tortqi; 60 sm chok: 3 shtir; qolgani taxmin).
-- Kolonna va monolitda tortqi, monolitda shtir hisoblanmaydi. Tirgaklar hisoblanmaydi.
+- Kolonnada tortqi sukut bo'yicha parallel, qisqa kesim bo'ylab (ixtiyoriy: ikkala yo'nalishda). Tortqi faqat omborda bor uzunlikda qo'yiladi. Monolit osti (yotqizilgan) uchun shtir hisoblanmaydi. Tirgaklar hisoblanmaydi.
+- **Kolonna + devor**: kolonnalar qatori va ular orasidagi devor bitta beton kontur (devor kolonnaga o'rtasidan yoki bir yuziga tekis ulanadi). Tutashuvdagi 10 sm joyga ichki burchak qo'yiladi.
+- **Regil** va **Monolit** boshqa qismning tepasida turishi mumkin ("Qayerda turadi"): balandligi pastdagi qism bilan birga hisoblanadi, o'lchami pastdagi kontur bo'yicha yoki qo'lda. Monolitning chetiga plita qalinligicha tik qolip, regilning ikki uzun yoniga tik qolip va tortqi qo'yiladi. Yerda alohida turganda ham ishlaydi (plitalar orasiga yamoq).
 - Natija eng yaxshi variantga yaqin, lekin har doim ham mutlaq eng yaxshisi emas (ayniqsa ombor yetmay qolganda).
 
 ## Fayllar
