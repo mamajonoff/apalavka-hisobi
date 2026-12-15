@@ -361,6 +361,14 @@
       orientation: true,
       ties: true,
     },
+    karkas: {
+      title: 'Kolonna + devor',
+      hint: "Kolonnalar qatori va ular orasidagi devor bitta beton bo'lib quyiladi: devor kolonnaga ulanib ketadi.",
+      fields: [['N', 'Kolonnalar soni', 0, 2], ['a', 'Kolonna eni (sm)', 1], ['b', 'Kolonna chuqurligi (sm)', 1], ['S', 'Kolonnalar orasi (m)', 100], ['t', 'Devor qalinligi (sm)', 1], ['H', 'Balandligi (sm)', 1]],
+      align: true,
+      orientation: true,
+      layers: true,
+    },
     plita: {
       title: 'Monolit',
       fields: [['A', 'Uzunligi (m)', 100], ['B', 'Eni (m)', 100], ['count', 'Nechta xona', 0, 1]],
@@ -605,6 +613,10 @@
               toggle(part, key, label, ['Yopiladi', 'Devorga taqaladi'])));
           }
         }
+      }
+      if (type.align) {
+        inputs.push(select(part, 'align', 'Devor kolonnaga qanday ulanadi',
+          [['markaz', "Kolonnaning o'rtasiga"], ['1', 'Old yuziga tekis'], ['2', 'Orqa yuziga tekis']]));
       }
       if (type.ties) {
         inputs.push(select(part, 'tieMode', 'Tortqi',

@@ -180,3 +180,26 @@ test("kolonna: sukut bo'yicha tortqi parallel, faqat qisqa kesim bo'ylab", () =>
   assert.ok(hs('x').length && hs('z').length);
   assert.ok(hs('x').every((x) => hs('z').every((z) => Math.abs(x - z) >= 3)));
 });
+
+test("kolonna + devor: devor kolonnaga ulanadi, 10 sm li ichki burchaklar, tortqi faqat devorda", () => {
+  const stock = [...inventory, panel(10), { id: 'tq40', kind: 'tortqi', w: 0, h: 40, qty: 99 }];
+  const r = calculate([{ type: 'karkas', a: 60, b: 60, t: 40, S: 300, N: 2, H: 240 }], stock);
+  assert.strictEqual(r.errors.length, 0);
+  assert.strictEqual(r.missing, 0);
+  assert.strictEqual(count(r, 'tashqi'), 8); // har kolonnada 4 ta
+  assert.strictEqual(count(r, 'ichki'), 4); // devor-kolonna tutashuvida 2 tadan, 2 tomondan
+  assert.ok(r.corners.filter((c) => c.kind === 'ichki').every((c) => c.size === 10));
+  assert.ok(r.hardware.tiePoints.length > 0);
+  assert.deepStrictEqual(r.hardware.ties.map((t) => t.length), [40]);
+  assert.strictEqual(r.hardware.unmatched, 0);
+  const scene = buildScene(r, (id) => id, null);
+  assert.ok(scene.boxes.every((b) => [...b.min, ...b.max].every(Number.isFinite)));
+  assert.ok(!/NaN|undefined/.test(planSvg(r, 0).markup));
+  /* devor kolonnaning bir yuziga tekis bo'lsa ham xatosiz */
+  for (const align of ['1', '2']) {
+    const flush = calculate([{ type: 'karkas', a: 60, b: 60, t: 40, S: 300, N: 3, H: 120, align }], stock);
+    assert.strictEqual(flush.errors.length, 0);
+    assert.ok(flush.faces.length > 0);
+  }
+  assert.strictEqual(calculate([{ type: 'karkas', a: 60, b: 60, t: 80, S: 300, N: 2, H: 120 }], stock).errors.length, 1);
+});

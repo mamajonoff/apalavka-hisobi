@@ -713,6 +713,23 @@
         if (!cells.some((row) => row.some(Boolean))) return errors.push(`${name}: kamida bitta xona belgilang`);
         if ((part.up || []).some((layer) => !need(layer.H))) return errors.push(`${name}: qo'shimcha qatlam balandligini kiriting`);
         house(part, {});
+      } else if (part.type === 'karkas') {
+        /* Kolonnalar qatori va ular orasidagi devor: bitta beton kontur (devor kolonnaga ulanib ketadi) */
+        const { a, b, t, S, H } = part;
+        const N = Math.round(part.N);
+        if (!need(a, b, t, S, H) || !(N >= 2)) return errors.push(`${name}: kolonna tomonlari, soni (kamida 2), oralig'i, devor qalinligi va balandligini kiriting`);
+        if (t > b) return errors.push(`${name}: devor kolonnadan qalin bo'lishi mumkin emas`);
+        if (S < 3 * c) return errors.push(`${name}: kolonnalar orasi juda kichik`);
+        if ((part.up || []).some((layer) => !need(layer.H))) return errors.push(`${name}: qo'shimcha qatlam balandligini kiriting`);
+        /* Devor kolonnaning o'rtasidan yoki bir yuziga tekis chiqadi */
+        const flush = part.align === '1' ? 0 : part.align === '2' ? b - t : (b - t) / 2;
+        const rects = [];
+        for (let i = 0; i < N; i++) {
+          const x = i * (a + S);
+          rects.push([x, 0, x + a, b]);
+          if (i < N - 1) rects.push([x + a, flush, x + a + S, flush + t]);
+        }
+        house({ rects, caps: [] }, { t, columnSize: [a, b], count: N });
       } else if (part.type === 'devor' && (part.form === 'g' || part.form === 'p')) {
         const { H, t } = part;
         const lengths = part.form === 'g' ? [part.L1, part.L2] : [part.L1, part.L2, part.L3];
