@@ -775,7 +775,7 @@
           segment(b, H, [at(unit, `kolonna ${b} sm tomoni`, a / 2, -b / 2, 0, 1, 1, 0), at(unit, `kolonna ${b} sm tomoni`, -a / 2, -b / 2, 0, 1, -1, 0)]);
           outerCorners(unit, a, b, H);
         }
-        shapes.push({ part: index, type: part.type, a, b, H, count });
+        shapes.push({ part: index, type: part.type, a, b, H, count, tieMode: part.tieMode === 'both' ? 'both' : 'short' });
       } else if (part.type === 'plita') {
         const { A, B } = part;
         if (!need(A, B)) return errors.push(`${name}: uzunlik va enini kiriting`);
@@ -864,6 +864,8 @@
       const column = shape.type === 'kolonna';
       if (line.n !== 1 || (!shape.walls && !longSide && !column)) continue;
       /* Kolonnada tortqi ro'baro' yuzlarni kolonna kesimi bo'ylab tortadi: x chizig'ida b, z chizig'ida a */
+      /* Kolonnada sukut bo'yicha tortqi parallel, faqat qisqa kesim bo'ylab; 'both' — ikkala yo'nalishda, balandligi siljitilgan */
+      if (column && shape.tieMode !== 'both' && line.axis !== (shape.b <= shape.a ? 'x' : 'z')) continue;
       const thickness = (column ? (line.axis === 'x' ? shape.b : shape.a) : shape.walls ? shape.walls[line.axis][line.fixed] : shape.t) || null;
       const other = lines.get(keyOf(line.part, line.unit, line.axis, line.fixed - (thickness || DEFAULT_WALL), -1, line.layer));
       if (!other) continue;
@@ -887,7 +889,9 @@
           const inside = Math.min(h, line.H - y); // faqat beton balandligida
           if (inside <= 0) break;
           const count = tiesFor(inside);
-          for (let k = 0; k < count; k++) heights.push(lift + y + (inside * (k + 0.5)) / count);
+          /* Ikki yo'nalishli kolonnada ikkinchi yo'nalish tortqilari birinchisi bilan kesishmasligi uchun biroz balandroq */
+          const shift = column && line.axis === 'z' ? Math.min(10, inside / count / 4) : 0;
+          for (let k = 0; k < count; k++) heights.push(lift + y + (inside * (k + 0.5)) / count + shift);
           y += h;
         }
         ties.set(thickness, (ties.get(thickness) || 0) + heights.length);

@@ -359,6 +359,7 @@
       title: 'Kolonna',
       fields: [['a', '1-tomoni (sm)', 1], ['b', '2-tomoni (sm)', 1], ['H', 'Balandligi (sm)', 1], ['count', 'Nechta kolonna', 0, 1]],
       orientation: true,
+      ties: true,
     },
     plita: {
       title: 'Monolit',
@@ -604,6 +605,10 @@
               toggle(part, key, label, ['Yopiladi', 'Devorga taqaladi'])));
           }
         }
+      }
+      if (type.ties) {
+        inputs.push(select(part, 'tieMode', 'Tortqi',
+          [['short', "Parallel, qisqa tomon bo'ylab (bir yo'nalish)"], ['both', "Ikkala yo'nalishda (balandligi siljitilgan)"]]));
       }
       if (type.orientation) {
         inputs.push(select(part, 'orientation', 'Apalavka qanday turadi',
