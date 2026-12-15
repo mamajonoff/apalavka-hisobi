@@ -888,10 +888,16 @@
         for (const h of pieces) {
           const inside = Math.min(h, line.H - y); // faqat beton balandligida
           if (inside <= 0) break;
-          const count = tiesFor(inside);
-          /* Ikki yo'nalishli kolonnada ikkinchi yo'nalish tortqilari birinchisi bilan kesishmasligi uchun biroz balandroq */
-          const shift = column && line.axis === 'z' ? Math.min(10, inside / count / 4) : 0;
-          for (let k = 0; k < count; k++) heights.push(lift + y + (inside * (k + 0.5)) / count + shift);
+          /* Tortqi apalavka yon profilidagi teshiklarning ba'zisidan o'tadi (120 da 7 tadan 3 tasi: 2-, 4-, 6-teshik) */
+          const slots = Math.max(1, pinsFor(h));
+          const count = Math.min(tiesFor(inside), slots);
+          const turn = column && line.axis === 'z' && slots > count; // ikkinchi yo'nalish qo'shni teshikdan o'tadi
+          for (let k = 0; k < count; k++) {
+            let slot = Math.round(((k + 0.5) * slots) / count - 0.5);
+            if (turn) slot = slot + 1 < slots ? slot + 1 : slot - 1;
+            const at = (y + ((slot + 0.5) * h) / slots);
+            if (at < line.H) heights.push(lift + at);
+          }
           y += h;
         }
         ties.set(thickness, (ties.get(thickness) || 0) + heights.length);
