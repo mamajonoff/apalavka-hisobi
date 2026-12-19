@@ -14,6 +14,7 @@
     open: [0.95, 0.15, 0.10],
     floor: [0.70, 0.71, 0.73],
     tie: [0.16, 0.18, 0.20],
+    pipe: [0.62, 0.65, 0.70],
     oldWall: [0.55, 0.53, 0.50],
   };
   /* Razmerlarni ajratish ranglari (burchak va taxta ranglaridan farqli) */
@@ -253,6 +254,22 @@
         if (tie.axis === 'x') scene.box([cx + tie.at - 0.4, y - 1.5, cz + from], [cx + tie.at + 0.4, y + 1.5, cz + to], COLORS.tie);
         else scene.box([cx + from, y - 1.5, cz + tie.at - 0.4], [cx + to, y + 1.5, cz + tie.at + 0.4], COLORS.tie);
       }
+    }
+
+    /* Truba: apalavka ramkasining tashqi tomonida, kancali xomut bilan */
+    for (const seg of (result.hardware.pipes && result.hardware.pipes.segments) || []) {
+      if (seg.part !== shape.part) continue;
+      const [cx, cz] = center(seg.unit);
+      const out = DEPTH + 3.4;
+      const half = 2.4;
+      const xs = [seg.x1, seg.x2].map((v) => cx + v + seg.nx * out);
+      const zs = [seg.z1, seg.z2].map((v) => cz + v + seg.nz * out);
+      const lift = shape.type === 'plita' && shape.onto == null ? 20 : 0;
+      const box = scene.box(
+        [Math.min(...xs) - half, seg.y1 + lift - (seg.kind === 'h' ? half : 0), Math.min(...zs) - half],
+        [Math.max(...xs) + half, seg.y2 + lift + (seg.kind === 'h' ? half : 0), Math.max(...zs) + half],
+        COLORS.pipe);
+      scene.picks.push({ ...box, text: 'Truba' });
     }
   }
 

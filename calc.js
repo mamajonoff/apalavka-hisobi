@@ -862,6 +862,68 @@
    * orasida tik chok bor; ustma-ust apalavkalar orasida yotiq chok. Choklarga shtir va pona
    * qo'yiladi. Devorning ikkala yuzida bir joyga to'g'ri kelgan chokdan tortqi o'tadi.
    */
+  /*
+   * Truba (obvyazka): har apalavka qatorining ustki va pastki chetida yuz bo'ylab gorizontal truba,
+   * yuz uchlarida (burchaklarda bitta) tik truba; kancali xomut bilan ramkaga mahkamlanadi.
+   * Qisqa yuzlar (devor uchi, kolonna) va monolit osti-yoni uchun qo'yilmaydi.
+   */
+  const PIPE_MIN_FACE = 100;
+  const PIPE_INSET = 15;
+  function pipeLayout(faces, shapeOf, stock) {
+    const segments = [];
+    const verticals = new Set();
+    for (const face of faces) {
+      const { part, unit, x, z, ux, uz, nx, nz } = face.place;
+      if (shapeOf.get(part).type === 'plita' || face.L < PIPE_MIN_FACE) continue;
+      const ref = face.columns.find((column) => !column.filler);
+      if (!ref) continue;
+      const base = face.place.y || 0;
+      const heights = [];
+      let y = 0;
+      let rows = 0;
+      for (const piece of ref.pieces) {
+        const top = Math.min(piece.h, face.H - y);
+        if (top <= 0) break;
+        if (top >= 40) heights.push(y + PIPE_INSET, y + top - PIPE_INSET);
+        else heights.push(y + top / 2);
+        y += piece.h;
+        rows++;
+      }
+      for (const at of heights) {
+        segments.push({ kind: 'h', part, unit, y1: base + at, y2: base + at, x1: x, z1: z, x2: x + ux * face.L, z2: z + uz * face.L, nx, nz, len: face.L, clamps: face.columns.length + 1 });
+      }
+      for (const end of [0, face.L]) {
+        const vx = x + ux * end;
+        const vz = z + uz * end;
+        const key = [part, unit, face.place.layer || 0, vx, vz].join('|');
+        if (verticals.has(key)) continue;
+        verticals.add(key);
+        segments.push({ kind: 'v', part, unit, y1: base, y2: base + face.H, x1: vx, z1: vz, x2: vx, z2: vz, nx, nz, len: face.H, clamps: rows + 1 });
+      }
+    }
+
+    /* Ombordagi uzunliklardan kesib olish: avval yetadigan eng qisqasi, bo'lmasa eng uzunini olib davom */
+    const lengths = [...new Set(stock)].sort((a, b) => a - b);
+    const byLength = new Map();
+    for (const seg of segments) {
+      let rest = seg.len;
+      while (lengths.length && rest > 0) {
+        const fit = lengths.find((length) => length >= rest);
+        const piece = fit || lengths[lengths.length - 1];
+        byLength.set(piece, (byLength.get(piece) || 0) + 1);
+        rest -= piece;
+      }
+    }
+    return {
+      segments,
+      total: segments.reduce((sum, seg) => sum + seg.len, 0),
+      horizontal: segments.filter((seg) => seg.kind === 'h').length,
+      vertical: segments.filter((seg) => seg.kind === 'v').length,
+      clamps: segments.reduce((sum, seg) => sum + seg.clamps, 0),
+      byLength: [...byLength].map(([length, count]) => ({ length, count })).sort((a, b) => a.length - b.length),
+    };
+  }
+
   function hardware(faces, corners, shapes, settings = {}) {
     const pinsFor = (length) => (settings.pins && settings.pins[length] != null ? settings.pins[length] : defaultPins(length));
     const tiesFor = (length) => (settings.ties && settings.ties[length] != null ? settings.ties[length] : defaultTies(length));
@@ -982,6 +1044,7 @@
       tiePoints,
       unmatched,
       noTie: [...noTie].map(([length, joints]) => ({ length, joints })).sort((a, b) => a.length - b.length),
+      pipes: settings.pipes ? pipeLayout(faces, shapeOf, settings.pipeLengths || []) : null,
     };
   }
 
@@ -1061,7 +1124,8 @@
     /* Tortqi faqat omborda bor uzunlikda qo'yiladi (omborga kiritilmagan bo'lsa, doimiy razmerlar) */
     const owned = inventory.filter((i) => i.kind === 'tortqi' && i.h > 0).map((i) => i.h);
     const tieLengths = owned.length ? owned : TIE_SIZES;
-    result.hardware = hardware(result.faces, result.corners, result.shapes, { tieLengths, ...settings });
+    const pipeLengths = inventory.filter((i) => i.kind === 'truba' && i.h > 0).map((i) => i.h);
+    result.hardware = hardware(result.faces, result.corners, result.shapes, { tieLengths, pipeLengths, ...settings });
     result.shortage = [];
 
     /* Ombor cheksiz bo'lganda yaxshiroq yopilsa, demak apalavka yetmayapti */
@@ -1078,7 +1142,7 @@
   }
 
   /* Tovarning narx va og'irlik jadvalidagi kaliti */
-  const priceKey = (kind, w, h) => `${kind}:${kind === 'panel' || kind === 'burchak' ? w : 0}:${kind === 'shtir' ? 0 : h}`;
+  const priceKey = (kind, w, h) => `${kind}:${kind === 'panel' || kind === 'burchak' ? w : 0}:${kind === 'shtir' || kind === 'xomut' ? 0 : h}`;
 
   /*
    * Jami narx va og'irlik. prices: { kalit: { price, kg } } — bitta dona uchun.
@@ -1097,6 +1161,10 @@
     }
     add('shtir', 0, 0, result.hardware.pins);
     for (const { length, count } of result.hardware.ties) if (length != null) add('tortqi', 0, length, count);
+    if (result.hardware.pipes) {
+      for (const { length, count } of result.hardware.pipes.byLength) add('truba', 0, length, count);
+      add('xomut', 0, 0, result.hardware.pipes.clamps);
+    }
 
     const subtotal = lines.reduce((sum, line) => sum + line.sum, 0);
     const weight = lines.reduce((sum, line) => sum + line.weight, 0);

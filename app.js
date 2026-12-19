@@ -13,6 +13,7 @@
   } catch (e) { /* buzilgan ma'lumot: bo'sh holatdan boshlaymiz */ }
 
   const needsWidth = (kind) => kind === 'panel' || kind === 'burchak';
+  const sizeless = (kind) => kind === 'shtir' || kind === 'xomut'; // razmeri yo'q, faqat soni
   function cleanJoints(joints) {
     const clean = { pins: {}, ties: {} };
     for (const kind of ['pins', 'ties']) {
@@ -90,9 +91,11 @@
     item.kind === 'tashqi' ? `Tashqi burchak ${item.h} sm`
     : item.kind === 'burchak' ? `Ichki burchak ${item.w}×${item.w}, bal. ${item.h} sm`
     : item.kind === 'tortqi' ? `Tortqi ${item.h} sm`
+    : item.kind === 'truba' ? `Truba ${item.h} sm`
     : item.kind === 'shtir' ? 'Shtir va pona'
+    : item.kind === 'xomut' ? 'Kancali xomut'
     : `${item.w}×${item.h} sm`;
-  const KINDS = ['panel', 'tashqi', 'burchak', 'tortqi', 'shtir'];
+  const KINDS = ['panel', 'tashqi', 'burchak', 'tortqi', 'shtir', 'truba', 'xomut'];
   const byKind = (a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) || b.w - a.w || b.h - a.h;
 
   /* ---------- Ombor ---------- */
@@ -110,6 +113,8 @@
     { kind: 'tashqi', title: 'Tashqi burchak' },
     { kind: 'tortqi', title: 'Tortqi' },
     { kind: 'shtir', title: 'Shtir va pona' },
+    { kind: 'truba', title: 'Truba' },
+    { kind: 'xomut', title: 'Kancali xomut' },
   ];
   let category = 'panel';
 
@@ -119,12 +124,13 @@
     item.kind === 'panel' ? `${item.w}×${item.h}`
     : item.kind === 'burchak' ? `${item.w}×${item.w}, bal. ${item.h}`
     : item.kind === 'shtir' ? 'Shtir va pona'
+    : item.kind === 'xomut' ? 'Kancali xomut'
     : `${item.h} sm`;
   const stockOf = (item) => (findItem(item.kind, item.w, item.h) || {}).qty || 0;
 
   /* Toifadagi hamma tovar: doimiylari, keyin o'zingiz qo'shganlari */
   function itemsOf(kind) {
-    const base = kind === 'shtir' ? [[0, 0]] : (CATALOG.find((g) => g.kind === kind) || { items: [] }).items;
+    const base = sizeless(kind) ? [[0, 0]] : (CATALOG.find((g) => g.kind === kind) || { items: [] }).items;
     const list = base.map(([w, h]) => ({ kind, w, h }));
     const seen = new Set(list.map(keyOf));
     const extra = state.inventory
@@ -194,9 +200,9 @@
     const syncKind = () => {
       const kind = kindSelect.value;
       wLabel.textContent = kind === 'burchak' ? 'Tomoni (sm)' : 'Eni (sm)';
-      hLabel.textContent = kind === 'tortqi' ? 'Uzunligi (sm)' : 'Balandligi (sm)';
+      hLabel.textContent = kind === 'tortqi' || kind === 'truba' ? 'Uzunligi (sm)' : 'Balandligi (sm)';
       wField.hidden = !needsWidth(kind);
-      hField.hidden = kind === 'shtir';
+      hField.hidden = sizeless(kind);
       if (kind === 'tortqi') hInput.setAttribute('list', 'tie-sizes');
       else hInput.removeAttribute('list');
     };
@@ -218,12 +224,12 @@
       e.preventDefault();
       const kind = fresh ? kindSelect.value : entry.kind;
       const w = fresh ? (needsWidth(kind) ? toNumber(wInput.value) : 0) : entry.w;
-      const h = fresh ? (kind === 'shtir' ? 0 : toNumber(hInput.value)) : entry.h;
+      const h = fresh ? (sizeless(kind) ? 0 : toNumber(hInput.value)) : entry.h;
       const qty = qtyInput.value.trim() === '' ? 0 : toNumber(qtyInput.value);
       const price = amount(priceInput);
       const kg = amount(kgInput);
 
-      if (fresh && !([needsWidth(kind) ? w : 1, kind === 'shtir' ? 1 : h].every((v) => Number.isInteger(v) && v > 0) && w <= 1000 && h <= 1000)) {
+      if (fresh && !([needsWidth(kind) ? w : 1, sizeless(kind) ? 1 : h].every((v) => Number.isInteger(v) && v > 0) && w <= 1000 && h <= 1000)) {
         return fail("Razmerni butun sonda kiriting (santimetrda, 1000 gacha).");
       }
       if (!Number.isInteger(qty) || qty < 0) return fail('Sonini butun son qilib yozing.');
@@ -317,9 +323,9 @@
       const items = data.inventory.map((i) => ({
         id: newId(),
         kind: KINDS.includes(i.kind) ? i.kind : 'panel',
-        w: needsWidth(i.kind) ? Number(i.w) : 0, h: i.kind === 'shtir' ? 0 : Number(i.h), qty: Number(i.qty),
+        w: needsWidth(i.kind) ? Number(i.w) : 0, h: sizeless(i.kind) ? 0 : Number(i.h), qty: Number(i.qty),
       }));
-      const ok = items.every((i) => (!needsWidth(i.kind) || i.w > 0) && i.w <= 1000 && (i.kind === 'shtir' || i.h > 0) && i.h <= 1000 && Number.isInteger(i.qty) && i.qty >= 0);
+      const ok = items.every((i) => (!needsWidth(i.kind) || i.w > 0) && i.w <= 1000 && (sizeless(i.kind) || i.h > 0) && i.h <= 1000 && Number.isInteger(i.qty) && i.qty >= 0);
       if (!ok) throw new Error('format');
       if (state.inventory.length && !confirm('Hozirgi ombor fayldagisi bilan almashtirilsinmi?')) return;
       state.inventory = items;
@@ -661,6 +667,7 @@
         type.editor ? planEditor(part) : null);
     }));
     $('#calculate').hidden = !state.parts.length;
+    $('#pipes-row').hidden = !state.parts.length;
   }
 
   document.querySelectorAll('[data-add]').forEach((button) => {
@@ -819,8 +826,14 @@
       const found = state.inventory.filter((i) => i.kind === kind && (length == null || i.h === length));
       return found.length ? found.reduce((sum, i) => sum + i.qty, 0) : null;
     };
+    const pipes = result.hardware.pipes;
     const hardwareRows = [
       ...(result.hardware.pins ? [{ name: 'Shtir va pona', need: result.hardware.pins, have: have('shtir') }] : []),
+      ...(pipes ? [
+        ...pipes.byLength.map(({ length, count }) => ({ name: `Truba ${length} sm`, need: count, have: have('truba', length) })),
+        ...(pipes.byLength.length ? [] : [{ name: `Truba (jami ${decimal(pipes.total / 100)} m, omborga uzunlik kiriting)`, need: pipes.horizontal + pipes.vertical, have: null }]),
+        { name: 'Kancali xomut', need: pipes.clamps, have: have('xomut') },
+      ] : []),
       ...result.hardware.ties.map(({ length, count }) => ({
         name: length == null ? "Tortqi (devor qalinligi kiritilmagan)"
           : `Tortqi ${length} sm`,
@@ -1022,7 +1035,7 @@
   const specOf = (face) => face.columns.map((c) => c.pieces.map((p) => ({ id: p.id, turned: Boolean(p.turned) })));
 
   function compute() {
-    renderResult(Calc.calculate(state.parts, state.inventory, state.joints));
+    renderResult(Calc.calculate(state.parts, state.inventory, { ...state.joints, pipes: Boolean(state.pipes) }));
   }
 
   /* Qayta hisoblash: tahrirlash oynasi ekranda o'z joyida qoladi */
@@ -1233,6 +1246,8 @@
     document.querySelectorAll('#result details').forEach((d) => { d.open = true; });
   });
 
+  $('#use-pipes').checked = Boolean(state.pipes);
+  $('#use-pipes').addEventListener('change', (e) => { state.pipes = e.target.checked; save(); clearResult(); });
   $('#calculate').addEventListener('click', () => {
     compute();
     $('#result').scrollIntoView({ behavior: 'smooth', block: 'start' });

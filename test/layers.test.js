@@ -246,3 +246,25 @@ test("regil: kolonnalar tepasida, ikki uzun yoni tortqi bilan tortiladi, tepasid
   const scene = buildScene(r, (id) => id, null);
   assert.ok(scene.boxes.every((x) => [...x.min, ...x.max].every(Number.isFinite)));
 });
+
+test("truba: gorizontal qator chetlarida, uchlarda tik, ombor uzunligidan kesiladi, xomut soni", () => {
+  const trubas = [600, 300].map((h) => ({ id: 'tr' + h, kind: 'truba', w: 0, h, qty: 50 }));
+  const r = calculate([{ type: 'devor', L: 600, H: 240, t: 40, wall1: true, wall2: true }], [...inventory, ...trubas], { pipes: true });
+  const p = r.hardware.pipes;
+  assert.ok(p);
+  /* 2 yuz x 2 qator x 2 truba, uchlari devorga taqalgan: har yuzning 2 uchida tik truba (4 ta) */
+  assert.strictEqual(p.horizontal, 8);
+  assert.strictEqual(p.vertical, 4);
+  assert.deepStrictEqual(p.byLength.map((x) => x.length), [300, 600]);
+  assert.strictEqual(p.byLength.find((x) => x.length === 600).count, 8); // 600 yuz bitta 600 lik trubaga sig'adi
+  assert.strictEqual(p.byLength.find((x) => x.length === 300).count, 4); // 240 balandlik 300 likdan
+  assert.ok(p.clamps > 0);
+  assert.ok(p.segments.every((seg) => Number.isFinite(seg.y1) && Number.isFinite(seg.x1)));
+  /* o'chirilgan bo'lsa hisoblanmaydi, ombor bo'sh bo'lsa faqat jami uzunlik */
+  assert.strictEqual(wall().hardware.pipes, null);
+  const bare = calculate([{ type: 'devor', L: 600, H: 240, t: 40, wall1: true, wall2: true }], inventory, { pipes: true });
+  assert.deepStrictEqual(bare.hardware.pipes.byLength, []);
+  assert.ok(bare.hardware.pipes.total > 0);
+  const price = require('../calc.js').pricing(r, [...inventory, ...trubas], { 'truba:0:600': { price: 100, kg: 2 } });
+  assert.ok(price.lines.some((line) => line.kind === 'truba' && line.count === 8 && line.sum === 800));
+});

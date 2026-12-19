@@ -457,3 +457,16 @@ details[open] summary { margin-bottom: 12px; }
   .face { break-inside: avoid; }
   .piece, .gap, .warn, .stat, .bar i { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 }
+
+/* Qo'shimcha hisob tanlovi (truba) */
+.check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 14px 2px 0;
+  font-size: 0.95rem;
+  color: var(--ink, #1f2937);
+  cursor: pointer;
+}
+.check input { width: 20px; height: 20px; accent-color: #f7b500; flex: none; }
+.check[hidden] { display: none; }
