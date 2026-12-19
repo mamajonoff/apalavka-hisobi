@@ -854,6 +854,7 @@
       }
     });
 
+    for (const shape of shapes) shape.pipes = ['h', 'v', 'hv'].includes((parts[shape.part] || {}).pipes) ? parts[shape.part].pipes : '';
     return { segments, outer, inner, shapes, errors };
   }
 
@@ -863,18 +864,23 @@
    * qo'yiladi. Devorning ikkala yuzida bir joyga to'g'ri kelgan chokdan tortqi o'tadi.
    */
   /*
-   * Truba (obvyazka): har apalavka qatorining ustki va pastki chetida yuz bo'ylab gorizontal truba,
-   * yuz uchlarida (burchaklarda bitta) tik truba; kancali xomut bilan ramkaga mahkamlanadi.
-   * Qisqa yuzlar (devor uchi, kolonna) va monolit osti-yoni uchun qo'yilmaydi.
+   * Truba (obvyazka): qismda "Truba" tanlangan bo'lsa — har apalavka qatorining ustki va pastki chetida
+   * yuz bo'ylab gorizontal truba (katta ilgak) va/yoki yuz uchlarida tik truba (kichik ilgak).
+   * Truba ombordagi uzunlikdan (kiritilmagan bo'lsa 3 m) kesiladi, bir bo'lakka ~75 sm ga bitta ilgak.
+   * Qisqa yuzlar (devor uchi, kichik kolonna) va monolit uchun qo'yilmaydi.
    */
   const PIPE_MIN_FACE = 100;
   const PIPE_INSET = 15;
+  const PIPE_DEFAULT = 300;
+  const HOOK_STEP = 75;
   function pipeLayout(faces, shapeOf, stock) {
     const segments = [];
     const verticals = new Set();
     for (const face of faces) {
       const { part, unit, x, z, ux, uz, nx, nz } = face.place;
-      if (shapeOf.get(part).type === 'plita' || face.L < PIPE_MIN_FACE) continue;
+      const shape = shapeOf.get(part);
+      const mode = shape.pipes || '';
+      if (!mode || shape.type === 'plita' || face.L < PIPE_MIN_FACE) continue;
       const ref = face.columns.find((column) => !column.filler);
       if (!ref) continue;
       const base = face.place.y || 0;
@@ -889,37 +895,48 @@
         y += piece.h;
         rows++;
       }
-      for (const at of heights) {
-        segments.push({ kind: 'h', part, unit, y1: base + at, y2: base + at, x1: x, z1: z, x2: x + ux * face.L, z2: z + uz * face.L, nx, nz, len: face.L, clamps: face.columns.length + 1 });
+      if (mode.includes('h')) {
+        for (const at of heights) {
+          segments.push({ kind: 'h', part, unit, y1: base + at, y2: base + at, x1: x, z1: z, x2: x + ux * face.L, z2: z + uz * face.L, nx, nz, len: face.L });
+        }
       }
-      for (const end of [0, face.L]) {
-        const vx = x + ux * end;
-        const vz = z + uz * end;
-        const key = [part, unit, face.place.layer || 0, vx, vz].join('|');
-        if (verticals.has(key)) continue;
-        verticals.add(key);
-        segments.push({ kind: 'v', part, unit, y1: base, y2: base + face.H, x1: vx, z1: vz, x2: vx, z2: vz, nx, nz, len: face.H, clamps: rows + 1 });
+      if (mode.includes('v')) {
+        for (const end of [0, face.L]) {
+          const vx = x + ux * end;
+          const vz = z + uz * end;
+          const key = [part, unit, face.place.layer || 0, vx, vz].join('|');
+          if (verticals.has(key)) continue;
+          verticals.add(key);
+          segments.push({ kind: 'v', part, unit, y1: base, y2: base + face.H, x1: vx, z1: vz, x2: vx, z2: vz, nx, nz, len: face.H });
+        }
       }
     }
 
     /* Ombordagi uzunliklardan kesib olish: avval yetadigan eng qisqasi, bo'lmasa eng uzunini olib davom */
-    const lengths = [...new Set(stock)].sort((a, b) => a - b);
+    const assumed = !stock.length;
+    const lengths = [...new Set(assumed ? [PIPE_DEFAULT] : stock)].sort((a, b) => a - b);
     const byLength = new Map();
+    let bigHooks = 0;
+    let smallHooks = 0;
     for (const seg of segments) {
       let rest = seg.len;
-      while (lengths.length && rest > 0) {
+      seg.hooks = 0;
+      while (rest > 0) {
         const fit = lengths.find((length) => length >= rest);
         const piece = fit || lengths[lengths.length - 1];
         byLength.set(piece, (byLength.get(piece) || 0) + 1);
+        const hooks = Math.max(2, Math.ceil(Math.min(rest, piece) / HOOK_STEP));
+        seg.hooks += hooks;
         rest -= piece;
       }
+      if (seg.kind === 'h') bigHooks += seg.hooks;
+      else smallHooks += seg.hooks;
     }
     return {
-      segments,
+      segments, assumed, bigHooks, smallHooks,
       total: segments.reduce((sum, seg) => sum + seg.len, 0),
       horizontal: segments.filter((seg) => seg.kind === 'h').length,
       vertical: segments.filter((seg) => seg.kind === 'v').length,
-      clamps: segments.reduce((sum, seg) => sum + seg.clamps, 0),
       byLength: [...byLength].map(([length, count]) => ({ length, count })).sort((a, b) => a.length - b.length),
     };
   }
@@ -1044,7 +1061,7 @@
       tiePoints,
       unmatched,
       noTie: [...noTie].map(([length, joints]) => ({ length, joints })).sort((a, b) => a.length - b.length),
-      pipes: settings.pipes ? pipeLayout(faces, shapeOf, settings.pipeLengths || []) : null,
+      pipes: shapes.some((shape) => shape.pipes) ? pipeLayout(faces, shapeOf, settings.pipeLengths || []) : null,
     };
   }
 
@@ -1142,7 +1159,7 @@
   }
 
   /* Tovarning narx va og'irlik jadvalidagi kaliti */
-  const priceKey = (kind, w, h) => `${kind}:${kind === 'panel' || kind === 'burchak' ? w : 0}:${kind === 'shtir' || kind === 'xomut' ? 0 : h}`;
+  const priceKey = (kind, w, h) => `${kind}:${kind === 'panel' || kind === 'burchak' ? w : 0}:${kind === 'shtir' || kind === 'ilgak_kichik' || kind === 'ilgak_katta' ? 0 : h}`;
 
   /*
    * Jami narx va og'irlik. prices: { kalit: { price, kg } } — bitta dona uchun.
@@ -1163,7 +1180,8 @@
     for (const { length, count } of result.hardware.ties) if (length != null) add('tortqi', 0, length, count);
     if (result.hardware.pipes) {
       for (const { length, count } of result.hardware.pipes.byLength) add('truba', 0, length, count);
-      add('xomut', 0, 0, result.hardware.pipes.clamps);
+      add('ilgak_katta', 0, 0, result.hardware.pipes.bigHooks);
+      add('ilgak_kichik', 0, 0, result.hardware.pipes.smallHooks);
     }
 
     const subtotal = lines.reduce((sum, line) => sum + line.sum, 0);

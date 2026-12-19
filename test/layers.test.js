@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { calculate, defaultPins } = require('../calc.js');
+const { calculate, defaultPins, pricing } = require('../calc.js');
 const { buildScene, planSvg } = require('../view3d.js');
 
 const panel = (w, h = 120) => ({ id: 'p' + w, kind: 'panel', w, h, qty: 200 });
@@ -247,24 +247,30 @@ test("regil: kolonnalar tepasida, ikki uzun yoni tortqi bilan tortiladi, tepasid
   assert.ok(scene.boxes.every((x) => [...x.min, ...x.max].every(Number.isFinite)));
 });
 
-test("truba: gorizontal qator chetlarida, uchlarda tik, ombor uzunligidan kesiladi, xomut soni", () => {
-  const trubas = [600, 300].map((h) => ({ id: 'tr' + h, kind: 'truba', w: 0, h, qty: 50 }));
-  const r = calculate([{ type: 'devor', L: 600, H: 240, t: 40, wall1: true, wall2: true }], [...inventory, ...trubas], { pipes: true });
-  const p = r.hardware.pipes;
-  assert.ok(p);
-  /* 2 yuz x 2 qator x 2 truba, uchlari devorga taqalgan: har yuzning 2 uchida tik truba (4 ta) */
-  assert.strictEqual(p.horizontal, 8);
-  assert.strictEqual(p.vertical, 4);
-  assert.deepStrictEqual(p.byLength.map((x) => x.length), [300, 600]);
-  assert.strictEqual(p.byLength.find((x) => x.length === 600).count, 8); // 600 yuz bitta 600 lik trubaga sig'adi
-  assert.strictEqual(p.byLength.find((x) => x.length === 300).count, 4); // 240 balandlik 300 likdan
-  assert.ok(p.clamps > 0);
-  assert.ok(p.segments.every((seg) => Number.isFinite(seg.y1) && Number.isFinite(seg.x1)));
-  /* o'chirilgan bo'lsa hisoblanmaydi, ombor bo'sh bo'lsa faqat jami uzunlik */
+test("truba: qismda tanlangan joyga, qator chetlarida va uchlarda; ombor uzunligidan kesiladi; ilgaklar", () => {
+  const trubas = [300].map((h) => ({ id: 'tr' + h, kind: 'truba', w: 0, h, qty: 50 }));
+  const part = (extra) => ({ type: 'devor', L: 600, H: 240, t: 40, wall1: true, wall2: true, ...extra });
+  const hv = calculate([part({ pipes: 'hv' })], [...inventory, ...trubas]).hardware.pipes;
+  /* 2 yuz x 2 qator x 2 truba = 8 gorizontal; har yuzning 2 uchida tik truba = 4 */
+  assert.strictEqual(hv.horizontal, 8);
+  assert.strictEqual(hv.vertical, 4);
+  /* 600 li yuz = 2 ta 300 lik, 240 balandlik = 1 ta 300 lik */
+  assert.deepStrictEqual(hv.byLength, [{ length: 300, count: 8 * 2 + 4 }]);
+  /* 300 lik bo'lakka 4 ta ilgak: gorizontal 16 bo'lak, tik 4 bo'lak (240 / 75 = 4) */
+  assert.strictEqual(hv.bigHooks, 16 * 4);
+  assert.strictEqual(hv.smallHooks, 4 * 4);
+  assert.ok(hv.segments.every((seg) => Number.isFinite(seg.y1) && Number.isFinite(seg.x1) && seg.hooks >= 2));
+  /* faqat gorizontal yoki faqat tik */
+  const onlyH = calculate([part({ pipes: 'h' })], [...inventory, ...trubas]).hardware.pipes;
+  assert.deepStrictEqual([onlyH.horizontal, onlyH.vertical, onlyH.smallHooks], [8, 0, 0]);
+  const onlyV = calculate([part({ pipes: 'v' })], [...inventory, ...trubas]).hardware.pipes;
+  assert.deepStrictEqual([onlyV.horizontal, onlyV.vertical, onlyV.bigHooks], [0, 4, 0]);
+  /* tanlanmagan bo'lsa umuman hisoblanmaydi; ombor bo'sh bo'lsa 3 m deb olinadi */
   assert.strictEqual(wall().hardware.pipes, null);
-  const bare = calculate([{ type: 'devor', L: 600, H: 240, t: 40, wall1: true, wall2: true }], inventory, { pipes: true });
-  assert.deepStrictEqual(bare.hardware.pipes.byLength, []);
-  assert.ok(bare.hardware.pipes.total > 0);
-  const price = require('../calc.js').pricing(r, [...inventory, ...trubas], { 'truba:0:600': { price: 100, kg: 2 } });
-  assert.ok(price.lines.some((line) => line.kind === 'truba' && line.count === 8 && line.sum === 800));
+  const bare = calculate([part({ pipes: 'hv' })], inventory).hardware.pipes;
+  assert.ok(bare.assumed && bare.byLength[0].length === 300);
+  /* narx: truba va ilgaklar */
+  const price = pricing(calculate([part({ pipes: 'hv' })], [...inventory, ...trubas]), [...inventory, ...trubas], { 'truba:0:300': { price: 100, kg: 2 }, 'ilgak_katta:0:0': { price: 10, kg: 0.5 } });
+  assert.ok(price.lines.some((line) => line.kind === 'truba' && line.count === 20 && line.sum === 2000));
+  assert.ok(price.lines.some((line) => line.kind === 'ilgak_katta' && line.count === 64 && line.sum === 640));
 });

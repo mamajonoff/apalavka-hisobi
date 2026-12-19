@@ -13,7 +13,7 @@
   } catch (e) { /* buzilgan ma'lumot: bo'sh holatdan boshlaymiz */ }
 
   const needsWidth = (kind) => kind === 'panel' || kind === 'burchak';
-  const sizeless = (kind) => kind === 'shtir' || kind === 'xomut'; // razmeri yo'q, faqat soni
+  const sizeless = (kind) => kind === 'shtir' || kind === 'ilgak_kichik' || kind === 'ilgak_katta'; // razmeri yo'q, faqat soni
   function cleanJoints(joints) {
     const clean = { pins: {}, ties: {} };
     for (const kind of ['pins', 'ties']) {
@@ -93,9 +93,10 @@
     : item.kind === 'tortqi' ? `Tortqi ${item.h} sm`
     : item.kind === 'truba' ? `Truba ${item.h} sm`
     : item.kind === 'shtir' ? 'Shtir va pona'
-    : item.kind === 'xomut' ? 'Kancali xomut'
+    : item.kind === 'ilgak_kichik' ? 'Kichik ilgak (tik truba)'
+    : item.kind === 'ilgak_katta' ? 'Katta ilgak (gorizontal truba)'
     : `${item.w}×${item.h} sm`;
-  const KINDS = ['panel', 'tashqi', 'burchak', 'tortqi', 'shtir', 'truba', 'xomut'];
+  const KINDS = ['panel', 'tashqi', 'burchak', 'tortqi', 'shtir', 'truba', 'ilgak_kichik', 'ilgak_katta'];
   const byKind = (a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) || b.w - a.w || b.h - a.h;
 
   /* ---------- Ombor ---------- */
@@ -114,7 +115,8 @@
     { kind: 'tortqi', title: 'Tortqi' },
     { kind: 'shtir', title: 'Shtir va pona' },
     { kind: 'truba', title: 'Truba' },
-    { kind: 'xomut', title: 'Kancali xomut' },
+    { kind: 'ilgak_kichik', title: 'Kichik ilgak' },
+    { kind: 'ilgak_katta', title: 'Katta ilgak' },
   ];
   let category = 'panel';
 
@@ -124,7 +126,8 @@
     item.kind === 'panel' ? `${item.w}×${item.h}`
     : item.kind === 'burchak' ? `${item.w}×${item.w}, bal. ${item.h}`
     : item.kind === 'shtir' ? 'Shtir va pona'
-    : item.kind === 'xomut' ? 'Kancali xomut'
+    : item.kind === 'ilgak_kichik' ? 'Kichik ilgak'
+    : item.kind === 'ilgak_katta' ? 'Katta ilgak'
     : `${item.h} sm`;
   const stockOf = (item) => (findItem(item.kind, item.w, item.h) || {}).qty || 0;
 
@@ -346,6 +349,7 @@
       hint: "Xonalarning ichki o'lchamini va devor qalinliklarini kiriting, pastdagi rejada xonalarni belgilang.",
       fields: [['H', 'Balandligi (sm)', 1]],
       orientation: true,
+      pipes: true,
       editor: true,
       layers: true,
     },
@@ -359,12 +363,14 @@
       hintFor: (part) => (part.form === 'g' || part.form === 'p' ? "Uzunliklar tashqi tomondan, burchakdan boshlab o'lchanadi." : null),
       sides: true,
       orientation: true,
+      pipes: true,
       layers: true,
     },
     kolonna: {
       title: 'Kolonna',
       fields: [['a', '1-tomoni (sm)', 1], ['b', '2-tomoni (sm)', 1], ['H', 'Balandligi (sm)', 1], ['count', 'Nechta kolonna', 0, 1]],
       orientation: true,
+      pipes: true,
       ties: true,
     },
     karkas: {
@@ -373,6 +379,7 @@
       fields: [['N', 'Kolonnalar soni', 0, 2], ['a', 'Kolonna eni (sm)', 1], ['b', 'Kolonna chuqurligi (sm)', 1], ['S', 'Kolonnalar orasi (m)', 100], ['t', 'Devor qalinligi (sm)', 1], ['H', 'Balandligi (sm)', 1]],
       align: true,
       orientation: true,
+      pipes: true,
       layers: true,
     },
     plita: {
@@ -648,6 +655,10 @@
         inputs.push(select(part, 'tieMode', 'Tortqi',
           [['short', "Parallel, qisqa tomon bo'ylab (bir yo'nalish)"], ['both', "Ikkala yo'nalishda (balandligi siljitilgan)"]]));
       }
+      if (type.pipes) {
+        inputs.push(select(part, 'pipes', 'Truba (ilgak bilan)',
+          [['', "Qo'yilmaydi"], ['hv', 'Gorizontal + tik'], ['h', 'Faqat gorizontal'], ['v', 'Faqat tik']]));
+      }
       if (type.orientation) {
         inputs.push(select(part, 'orientation', 'Apalavka qanday turadi',
           [['avto', 'Avtomatik'], ['tik', 'Faqat tik'], ['yotiq', 'Faqat yotqizib']]));
@@ -667,7 +678,6 @@
         type.editor ? planEditor(part) : null);
     }));
     $('#calculate').hidden = !state.parts.length;
-    $('#pipes-row').hidden = !state.parts.length;
   }
 
   document.querySelectorAll('[data-add]').forEach((button) => {
@@ -752,6 +762,20 @@
     const counts = el('ul', { class: 'counts' });
     const modes = el('div', { class: 'segments' });
     let current = result.shapes.some((s) => s.onto != null) ? null : numbers[0];
+    let stage = null; // yig'ish qadami: null — hammasi
+
+    /* Yig'ish tartibi: qayerga nima kirishi, qadamma-qadam */
+    const hw = result.hardware;
+    const panelsUsed = state.inventory.filter((i) => i.kind === 'panel').reduce((sum, i) => sum + (result.used.get(i.id) || 0), 0);
+    const cornersUsed = state.inventory.filter((i) => i.kind === 'burchak' || i.kind === 'tashqi').reduce((sum, i) => sum + (result.used.get(i.id) || 0), 0);
+    const steps = [
+      { title: 'Apalavka', text: `Apalavkalarni betonning ikki yoniga ro'baro' qilib turg'azing, burchaklarga burchak elementlarini qo'ying: ${panelsUsed} ta apalavka, ${cornersUsed} ta burchak.` },
+      { title: 'Shtir-pona', text: `Qo'shni apalavkalarni choklari bo'ylab ramka teshiklaridan shtir va pona bilan ulang: ${hw.pins} ta.` },
+      ...(hw.tiePoints.length ? [{ title: 'Tortqi', text: `Ro'baro' yuzlarda bir joyga to'g'ri kelgan choklarning teshiklaridan tortqi o'tkazing (120 li chokda 7 teshikdan 2-, 4-, 6-): ${hw.ties.map((t) => `${t.length} sm — ${t.count} ta`).join(', ')}.` }] : []),
+      ...(hw.pipes ? [{ title: 'Truba', text: `Trubani apalavka qatorlari chetiga qo'ying: gorizontal trubaga katta ilgak, tik trubaga kichik ilgak. ${hw.pipes.byLength.map((p) => `${p.length} sm truba — ${p.count} ta`).join(', ')}; ilgak: katta ${hw.pipes.bigHooks}, kichik ${hw.pipes.smallHooks}.` }] : []),
+    ];
+    const stageTabs = el('div', { class: 'segments' });
+    const stageText = el('p', { class: 'hint stage-text' });
 
     /* Hozir ko'rinib turgan narsalar ro'yxati: rang, razmer, soni */
     function listCounts(scene) {
@@ -769,7 +793,10 @@
     function render(keepCamera) {
       [...tabs.children].forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.only === String(current))));
       [...modes.children].forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.colored === String(colored))));
-      const scene = View3D.buildScene(result, nameOf, current, colored ? sizeColor : null);
+      [...stageTabs.children].forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.stage === String(stage))));
+      stageText.textContent = stage ? steps[stage - 1].text : '';
+      stageText.hidden = !stage;
+      const scene = View3D.buildScene(result, nameOf, current, colored ? sizeColor : null, stage);
       viewer.show(scene, keepCamera);
       listCounts(scene);
     }
@@ -778,6 +805,10 @@
     for (const [value, text] of [[true, "Razmer bo'yicha rangli"], [false, "Asl ko'rinish"]]) {
       modes.append(el('button', { type: 'button', 'data-colored': String(value), onclick: () => { colored = value; render(true); } }, text));
     }
+    steps.forEach((step, i) => {
+      stageTabs.append(el('button', { type: 'button', 'data-stage': String(i + 1), onclick: () => { stage = i + 1; render(true); } }, `${i + 1}. ${step.title}`));
+    });
+    stageTabs.append(el('button', { type: 'button', 'data-stage': 'null', onclick: () => { stage = null; render(true); } }, 'Hammasi'));
     if (numbers.length > 1) {
       for (const only of [...numbers, null]) {
         tabs.append(el('button', { type: 'button', 'data-only': String(only), onclick: () => choose(only) },
@@ -785,12 +816,15 @@
       }
     }
     /* Sahifaga qo'shilgandan keyin chiziladi: o'lcham shunda ma'lum bo'ladi */
-    requestAnimationFrame(() => choose(numbers[0]));
+    requestAnimationFrame(() => choose(current));
 
     return el('div', { class: 'card' },
       el('h2', null, "3D ko'rinish"),
       numbers.length > 1 ? tabs : null,
       modes,
+      el('h3', { class: 'sub' }, "Yig'ish tartibi"),
+      stageTabs,
+      stageText,
       counts,
       viewer.element,
       el('div', { class: 'tools zoom' },
@@ -830,9 +864,11 @@
     const hardwareRows = [
       ...(result.hardware.pins ? [{ name: 'Shtir va pona', need: result.hardware.pins, have: have('shtir') }] : []),
       ...(pipes ? [
-        ...pipes.byLength.map(({ length, count }) => ({ name: `Truba ${length} sm`, need: count, have: have('truba', length) })),
-        ...(pipes.byLength.length ? [] : [{ name: `Truba (jami ${decimal(pipes.total / 100)} m, omborga uzunlik kiriting)`, need: pipes.horizontal + pipes.vertical, have: null }]),
-        { name: 'Kancali xomut', need: pipes.clamps, have: have('xomut') },
+        ...pipes.byLength.map(({ length, count }) => ({
+          name: `Truba ${length} sm${pipes.assumed ? ' (omborga kiritilmagan, 3 m deb olindi)' : ''}`, need: count, have: have('truba', length),
+        })),
+        ...(pipes.bigHooks ? [{ name: 'Katta ilgak (gorizontal truba)', need: pipes.bigHooks, have: have('ilgak_katta') }] : []),
+        ...(pipes.smallHooks ? [{ name: 'Kichik ilgak (tik truba)', need: pipes.smallHooks, have: have('ilgak_kichik') }] : []),
       ] : []),
       ...result.hardware.ties.map(({ length, count }) => ({
         name: length == null ? "Tortqi (devor qalinligi kiritilmagan)"
@@ -1035,7 +1071,7 @@
   const specOf = (face) => face.columns.map((c) => c.pieces.map((p) => ({ id: p.id, turned: Boolean(p.turned) })));
 
   function compute() {
-    renderResult(Calc.calculate(state.parts, state.inventory, { ...state.joints, pipes: Boolean(state.pipes) }));
+    renderResult(Calc.calculate(state.parts, state.inventory, state.joints));
   }
 
   /* Qayta hisoblash: tahrirlash oynasi ekranda o'z joyida qoladi */
@@ -1246,8 +1282,6 @@
     document.querySelectorAll('#result details').forEach((d) => { d.open = true; });
   });
 
-  $('#use-pipes').checked = Boolean(state.pipes);
-  $('#use-pipes').addEventListener('change', (e) => { state.pipes = e.target.checked; save(); clearResult(); });
   $('#calculate').addEventListener('click', () => {
     compute();
     $('#result').scrollIntoView({ behavior: 'smooth', block: 'start' });

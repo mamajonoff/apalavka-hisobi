@@ -15,6 +15,8 @@
     floor: [0.70, 0.71, 0.73],
     tie: [0.16, 0.18, 0.20],
     pipe: [0.62, 0.65, 0.70],
+    pin: [0.86, 0.87, 0.89],
+    hook: [0.20, 0.22, 0.25],
     oldWall: [0.55, 0.53, 0.50],
   };
   /* Razmerlarni ajratish ranglari (burchak va taxta ranglaridan farqli) */
@@ -34,13 +36,14 @@
     const scene = {
       boxes: [], lines: [], picks: [], labels: [], counts: new Map(),
       min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity],
+      stage: 1, // yig'ish qadami: 1 apalavka, 2 shtir-pona, 3 tortqi, 4 truba
     };
     scene.count = (id) => scene.counts.set(id, (scene.counts.get(id) || 0) + 1);
 
     scene.box = (a, b, color, countInBounds = true) => {
       const min = [0, 1, 2].map((i) => Math.min(a[i], b[i]));
       const max = [0, 1, 2].map((i) => Math.max(a[i], b[i]));
-      scene.boxes.push({ min, max, color });
+      scene.boxes.push({ min, max, color, stage: scene.stage });
       if (countInBounds) {
         for (let i = 0; i < 3; i++) {
           scene.min[i] = Math.min(scene.min[i], min[i]);
@@ -109,6 +112,25 @@
       u += column.width;
     }
 
+    /* Choklardagi shtir-pona: qo'shni apalavkalar orasida, ramka teshiklarida */
+    scene.stage = 2;
+    let edge = 0;
+    face.columns.forEach((column, i) => {
+      if (i > 0) {
+        let v = 0;
+        for (const piece of column.pieces) {
+          const slots = Math.max(2, Math.round(piece.h / 15) - 1);
+          for (let k = 0; k < slots; k++) {
+            const y = v + ((k + 0.5) * piece.h) / slots;
+            scene.box(point(frame, edge - 1.8, y - 0.9, DEPTH - 0.6), point(frame, edge + 1.8, y + 0.9, DEPTH + 0.9), COLORS.pin);
+          }
+          v += piece.h;
+        }
+      }
+      edge += column.width;
+    });
+    scene.stage = 1;
+
     /* Apalavka tushmagan joylar: taxta */
     const wood = (u1, v1, u2, v2) => {
       const box = scene.box(point(frame, u1, v1, 0), point(frame, u2, v2, 2.5), COLORS.wood);
@@ -141,10 +163,12 @@
       for (const box of [a, b]) scene.picks.push({ ...box, text: nameOf(piece.id) });
       scene.count(piece.id);
       /* Shtir-ponalar: qanotdan ramka teshigiga o'tadi */
+      scene.stage = 2;
       for (let k = y + 15; k < top; k += 30) {
         scene.box([x + sx * thick, k, z + sz * 3], [x + sx * (thick + 3), k + 1.8, z + sz * 4.8], COLORS.floor);
         scene.box([x + sx * 3, k, z + sz * thick], [x + sx * 4.8, k + 1.8, z + sz * (thick + 3)], COLORS.floor);
       }
+      scene.stage = 1;
       y += piece.h;
     }
     if (y < y0 + corner.H) {
@@ -244,6 +268,7 @@
     }
 
     /* Tortqilar: bir yuzdagi chokdan ikkinchisiga o'tgan yassi temir */
+    scene.stage = 3;
     for (const tie of result.hardware.tiePoints) {
       if (tie.part !== shape.part) continue;
       const [cx, cz] = center(tie.unit);
@@ -256,7 +281,8 @@
       }
     }
 
-    /* Truba: apalavka ramkasining tashqi tomonida, kancali xomut bilan */
+    /* Truba: apalavka ramkasining tashqi tomonida, ilgak bilan (gorizontalga katta, tikka kichik) */
+    scene.stage = 4;
     for (const seg of (result.hardware.pipes && result.hardware.pipes.segments) || []) {
       if (seg.part !== shape.part) continue;
       const [cx, cz] = center(seg.unit);
@@ -269,8 +295,18 @@
         [Math.min(...xs) - half, seg.y1 + lift - (seg.kind === 'h' ? half : 0), Math.min(...zs) - half],
         [Math.max(...xs) + half, seg.y2 + lift + (seg.kind === 'h' ? half : 0), Math.max(...zs) + half],
         COLORS.pipe);
-      scene.picks.push({ ...box, text: 'Truba' });
+      scene.picks.push({ ...box, text: seg.kind === 'h' ? 'Truba (katta ilgak bilan)' : 'Truba (kichik ilgak bilan)', stage: 4 });
+      const reach = seg.kind === 'h' ? 3.6 : 2.9;
+      for (let k = 0; k < seg.hooks; k++) {
+        const t = (k + 0.5) / seg.hooks;
+        const hx = xs[0] + (xs[1] - xs[0]) * t;
+        const hz = zs[0] + (zs[1] - zs[0]) * t;
+        const hy = seg.y1 + (seg.y2 - seg.y1) * t + lift;
+        const along = seg.kind === 'h' ? [Math.abs(seg.x2 - seg.x1) > 0 ? 1.2 : reach, Math.abs(seg.z2 - seg.z1) > 0 ? 1.2 : reach] : [reach, reach];
+        scene.box([hx - along[0], seg.kind === 'v' ? hy - 1.2 : hy - reach, hz - along[1]], [hx + along[0], seg.kind === 'v' ? hy + 1.2 : hy + reach, hz + along[1]], COLORS.hook);
+      }
     }
+    scene.stage = 1;
   }
 
   /* ---------- Tepadan chizma (daftarga chizilgandek), o'lchov santimetrda ---------- */
@@ -411,7 +447,7 @@
   }
 
   /* only: ko'rsatiladigan qism raqami yoki null (hammasi); colorOf bo'lmasa asl ranglar */
-  function buildScene(result, nameOf, only, colorOf) {
+  function buildScene(result, nameOf, only, colorOf, upTo) {
     const scene = createScene();
     let left = 0;
     const lefts = new Map(); // qism -> chap chekka, markaz
@@ -430,6 +466,11 @@
       lefts.set(shape.part, { left, center: left + widthOf(shape) / 2 });
       addShape(scene, shape, left, result, { nameOf, colorOf });
       left += widthOf(shape) + 60;
+    }
+    /* Yig'ish qadami: faqat shu qadamgacha qo'yilgan detallar ko'rinadi */
+    if (upTo) {
+      scene.boxes = scene.boxes.filter((box) => box.stage <= upTo);
+      scene.picks = scene.picks.filter((pick) => (pick.stage || 1) <= upTo);
     }
     if (scene.boxes.length) {
       const m = 60;
