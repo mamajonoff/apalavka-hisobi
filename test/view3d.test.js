@@ -33,7 +33,7 @@ test('3D kolonna: hamma detal beton atrofida, ichiga kirmaydi', () => {
   const cx = (scene.min[0] + scene.max[0]) / 2;
   const cz = (scene.min[2] + scene.max[2]) / 2;
   for (const box of scene.boxes) {
-    if (box.color === COLORS.floor) continue;
+    if (box.color === COLORS.floor || box.color === COLORS.concrete) continue; // yer va beton izi
     const insideX = box.max[0] > cx - 19 && box.min[0] < cx + 19;
     const insideZ = box.max[2] > cz - 19 && box.min[2] < cz + 19;
     assert.ok(!(insideX && insideZ), `beton ichida: ${JSON.stringify(box)}`);
@@ -71,4 +71,30 @@ test('3D hamma turdagi ishlar birga yig\'iladi', () => {
   const scene = buildScene(r, (id) => id, null);
   assert.ok(scene.boxes.every((b) => [...b.min, ...b.max].every(Number.isFinite)));
   assert.strictEqual(r.shapes.length, 3);
+});
+
+test("ko'rsatma: ichki burchakdan boshlanadi, kamera va belgilar qadamlar bo'yicha, hamma detal oxirida joyida", () => {
+  const { guide } = require('../view3d.js');
+  const stock = [...inventory, { id: 'tq', kind: 'tortqi', w: 0, h: 40, qty: 99 }];
+  const r = calculate([{ type: 'devor', form: 'g', L1: 400, L2: 300, t: 40, H: 120, pipes: 'hv' }], stock);
+  const scene = buildScene(r, (id) => id, null);
+  const overview = { target: [0, 50, 0], distance: 900, yaw: 0.6, pitch: 0.3 };
+  const g = guide(scene, overview);
+  assert.strictEqual(g.steps[0].title, 'Ichki burchak');
+  assert.deepStrictEqual(g.steps.map((s) => s.title).slice(-1), ['Tayyor']);
+  assert.ok(g.steps.some((s) => s.title === 'Tortqi') && g.steps.some((s) => s.title === 'Shtir va pona'));
+  /* hech qaysi detal boshida ko'rinmaydi, oxirida hammasi joyida */
+  const moving = scene.boxes.filter((b) => b.group);
+  assert.ok(moving.length > 100);
+  assert.ok(moving.every((b) => g.reveal(0)(b) === null));
+  assert.ok(moving.every((b) => { const m = g.reveal(g.duration)(b); return m && m.every((v) => Math.abs(v) < 1e-9); }));
+  /* ichki burchak birinchi kelgan detal */
+  const innerStep = g.steps[0];
+  const firstShown = moving.filter((b) => g.reveal(innerStep.t1)(b)).map((b) => b.kind);
+  assert.ok(firstShown.includes('inner') && !firstShown.includes('tie'));
+  for (let t = 0; t <= g.duration; t += 2.5) {
+    const cam = g.camera(t);
+    assert.ok(Number.isFinite(cam.distance) && cam.target.every(Number.isFinite) && Number.isFinite(cam.yaw));
+  }
+  assert.ok(g.callouts(g.steps[0].t0 + 2).length === 1);
 });

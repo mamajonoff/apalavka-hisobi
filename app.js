@@ -775,48 +775,91 @@
       ...(hw.pipes ? [{ no: 4, title: 'Truba', text: `Trubani apalavka qatorlari chetiga qo'ying: gorizontal trubaga katta ilgak, tik trubaga kichik ilgak. ${hw.pipes.byLength.map((p) => `${p.length} sm truba — ${p.count} ta`).join(', ')}; ilgak: katta ${hw.pipes.bigHooks}, kichik ${hw.pipes.smallHooks}.` }] : []),
     ];
     const stageTabs = el('div', { class: 'segments' });
-    /* Mijozga ko'rsatish: detallar ketma-ket o'z joyiga keladi (apalavka, shtir-pona, tortqi, truba), sahna sekin aylanadi */
-    let playing = null;
-    const stopPlay = (finish = true) => {
-      if (!playing) return;
-      cancelAnimationFrame(playing.raf);
-      playing = null;
-      playButton.textContent = "▶ Yig'ishni ko'rsat";
-      if (finish) { stage = null; render(true); }
+    /*
+     * Yig'ish ko'rsatmasi: ichki burchakdan boshlab, har tur detal avval bitta joyda sekin va yaqindan
+     * (qayerga qo'yilishi belgilanadi), keyin qolganlari tez ko'rsatiladi. Izoh pastda, pauza va qadamlar bor.
+     */
+    let tour = null;
+    const tourTitle = el('b', { class: 'tour-title' });
+    const tourText = el('span', { class: 'tour-text' });
+    const tourCaption = el('div', { class: 'tour-caption' }, tourTitle, tourText);
+    const tourSteps = el('div', { class: 'segments tour-steps' });
+    const pauseButton = el('button', { type: 'button', onclick: () => {
+      if (!tour) return;
+      tour.playing = !tour.playing;
+      pauseButton.textContent = tour.playing ? '⏸ Pauza' : '▶ Davom';
+    } }, '⏸ Pauza');
+    const seek = (step) => {
+      if (!tour) return;
+      const list = tour.g.steps;
+      tour.time = list[Math.min(list.length - 1, Math.max(0, step))].t0;
+      tour.playing = true;
+      pauseButton.textContent = '⏸ Pauza';
     };
-    function startPlay() {
-      stopPlay(false);
+    const speedSelect = el('select', { 'aria-label': 'Tezlik', onchange: (e) => { if (tour) tour.speed = Number(e.target.value); } },
+      [[0.5, 'Juda sekin'], [0.75, 'Sekin'], [1, "O'rtacha"], [1.5, 'Tez']].map(([v, t]) => el('option', { value: v, selected: v === 0.75 }, `Tezlik: ${t}`)));
+    const tourBar = el('div', { class: 'tour', hidden: true },
+      el('div', { class: 'tools' },
+        el('button', { type: 'button', onclick: () => seek(tour.g.stepAt(tour.time) - (tour.time - tour.g.steps[tour.g.stepAt(tour.time)].t0 > 2.5 ? 0 : 1)) }, '◀ Oldingi'),
+        pauseButton,
+        el('button', { type: 'button', onclick: () => seek(tour.g.stepAt(tour.time) + 1) }, 'Keyingi ▶'),
+        speedSelect,
+        el('button', { type: 'button', onclick: () => stopTour() }, '■ Tugatish')),
+      tourSteps);
+
+    function stopTour(finish = true) {
+      if (!tour) return;
+      cancelAnimationFrame(tour.raf);
+      tour = null;
+      tourBar.hidden = true;
+      tourCaption.remove();
+      playButton.textContent = "▶ Yig'ishni ko'rsat";
+      if (finish) { stage = null; render(true); viewer.reset(); }
+    }
+    function startTour() {
+      stopTour(false);
       stage = null;
       render(true);
       const scene = View3D.buildScene(result, nameOf, current, colored ? sizeColor : null);
-      if (scene.boxes.length > 25000) return; // juda katta sahna: animatsiya og'ir bo'ladi
-      const anim = View3D.animation(scene);
+      if (scene.boxes.length > 30000) { stageText.textContent = "Obyekt juda katta: ko'rsatma uchun qismni alohida tanlang."; stageText.hidden = false; return; }
+      const g = View3D.guide(scene, viewer.overview());
       viewer.show(scene, true);
-      playButton.textContent = "■ To'xtatish";
-      const begun = performance.now();
-      let last = begun;
-      playing = { raf: 0 };
+      tourSteps.replaceChildren(...g.steps.map((step, i) => el('button', {
+        type: 'button', 'data-step': String(i), onclick: () => seek(i),
+      }, i === g.steps.length - 1 ? 'Tayyor' : `${i + 1}. ${step.title}`)));
+      tour = { g, time: 0, playing: true, speed: Number(speedSelect.value), raf: 0, shown: -1 };
+      tourBar.hidden = false;
+      viewer.element.append(tourCaption);
+      pauseButton.textContent = '⏸ Pauza';
+      playButton.textContent = "↻ Qaytadan";
+      let last = performance.now();
       const tick = (now) => {
-        if (!playing) return;
-        if (!document.body.contains(viewer.element)) return stopPlay(false);
-        const time = (now - begun) / 1000;
+        if (!tour) return;
+        if (!document.body.contains(viewer.element)) return stopTour(false);
         const dt = Math.min(0.1, (now - last) / 1000);
         last = now;
-        if (time >= anim.duration) { viewer.frame(null, 0); stopPlay(); return; }
-        const no = anim.stageAt(time);
-        stageText.textContent = (steps.find((step) => step.no === no) || {}).text || '';
-        stageText.hidden = false;
-        viewer.frame(anim.reveal(time), dt * 0.22);
-        playing.raf = requestAnimationFrame(tick);
+        if (tour.playing) tour.time += dt * tour.speed;
+        if (tour.time >= g.duration) { stopTour(); return; }
+        const step = g.stepAt(tour.time);
+        if (step !== tour.shown) {
+          tour.shown = step;
+          const info = g.steps[step];
+          tourTitle.textContent = step === g.steps.length - 1 ? info.title : `${step + 1}-qadam. ${info.title}`;
+          tourText.textContent = info.text;
+          [...tourSteps.children].forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.step === String(step))));
+        }
+        viewer.frame(g.reveal(tour.time), 0, g.camera(tour.time), g.callouts(tour.time));
+        tour.raf = requestAnimationFrame(tick);
       };
-      playing.raf = requestAnimationFrame(tick);
+      tour.raf = requestAnimationFrame(tick);
     }
+    const stopPlay = stopTour;
     const walkButton = el('button', { type: 'button', class: 'play walk', onclick: () => {
-      stopPlay(false);
+      stopTour(false);
       if (viewer.walking) viewer.stopWalk();
       else { stage = null; render(true); viewer.startWalk(); viewer.element.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
     } }, '🚶 Sayr qilish');
-    const playButton = el('button', { type: 'button', class: 'play', onclick: () => (playing ? stopPlay() : startPlay()) }, "▶ Yig'ishni ko'rsat");
+    const playButton = el('button', { type: 'button', class: 'play', onclick: () => startTour() }, "▶ Yig'ishni ko'rsat");
     const stageText = el('p', { class: 'hint stage-text' });
 
     /* Hozir ko'rinib turgan narsalar ro'yxati: rang, razmer, soni */
@@ -863,18 +906,19 @@
     return el('div', { class: 'card' },
       el('h2', null, "3D ko'rinish"),
       numbers.length > 1 ? tabs : null,
-      modes,
-      el('h3', { class: 'sub' }, "Yig'ish tartibi"),
       el('div', { class: 'play-row' }, playButton, walkButton),
-      stageTabs,
-      stageText,
-      counts,
       viewer.element,
+      tourBar,
       el('div', { class: 'tools zoom' },
         el('button', { type: 'button', 'aria-label': 'Yaqinlashtirish', onclick: () => viewer.zoom(1 / 1.25) }, '+'),
         el('button', { type: 'button', 'aria-label': 'Uzoqlashtirish', onclick: () => viewer.zoom(1.25) }, '−'),
         el('button', { type: 'button', onclick: () => viewer.reset() }, 'Boshidan')),
       pickInfo,
+      modes,
+      el('h3', { class: 'sub' }, "Qadamlar bo'yicha ko'rish"),
+      stageTabs,
+      stageText,
+      counts,
       el('p', { class: 'hint' }, "Surib aylantiring, ikki barmoq yoki g'ildirak bilan kattalashtiring. Yaqinlashtirsangiz, kichik apalavkalarning ham razmeri chiqadi."));
   }
 
@@ -1370,7 +1414,7 @@
       el('div', { class: 'tools zoom' },
         el('button', { type: 'button', 'aria-label': 'Chizmani kattalashtirish', onclick: () => zoom(1.25) }, '+'),
         el('button', { type: 'button', 'aria-label': 'Chizmani kichraytirish', onclick: () => zoom(1 / 1.25) }, '−')),
-      el('p', { class: 'hint' }, "Raqamlar — apalavka eni (sm). Qora chiziq — tortqi, kulrang — beton, to'q qizil — tashqi burchak, kulrang-ko'k — ichki burchak, yog'och rang — taxta. Raqamlar mayda bo'lsa, + bilan kattalashtirib suring. Apalavkani bossangiz, uni qo'lda almashtirasiz."));
+      el('p', { class: 'hint' }, "Raqamlar — apalavka eni (sm). Qora chiziq — tortqi, kulrang — beton, to'q qizil — tashqi burchak, yashil-ko'k — ichki burchak, yog'och rang — taxta. Raqamlar mayda bo'lsa, + bilan kattalashtirib suring. Apalavkani bossangiz, uni qo'lda almashtirasiz."));
   }
 
   /* Chop etishda yig'ilgan chizma ham chiqsin */

@@ -9,13 +9,16 @@
     frame: [0.93, 0.72, 0.10],
     plywood: [0.19, 0.17, 0.17],
     outer: [0.52, 0.10, 0.16],
-    inner: [0.30, 0.34, 0.42],
+    inner: [0.10, 0.56, 0.62],
     wood: [0.80, 0.62, 0.38],
     open: [0.95, 0.15, 0.10],
-    floor: [0.70, 0.71, 0.73],
+    floor: [0.62, 0.64, 0.67],
     tie: [0.16, 0.18, 0.20],
     pipe: [0.62, 0.65, 0.70],
     pin: [0.86, 0.87, 0.89],
+    wedge: [0.86, 0.16, 0.12],
+    slot: [0.10, 0.09, 0.06],
+    concrete: [0.90, 0.86, 0.74],
     hook: [0.20, 0.22, 0.25],
     oldWall: [0.55, 0.53, 0.50],
   };
@@ -37,18 +40,25 @@
       boxes: [], lines: [], picks: [], labels: [], counts: new Map(),
       min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity],
       stage: 1, // yig'ish qadami: 1 apalavka, 2 shtir-pona, 3 tortqi, 4 truba
-      group: 0, dir: [0, 0, 0], travel: 0, // animatsiya: bir vaqtda keladigan detallar guruhi
+      group: 0, dir: [0, 0, 0], travel: 0, kind: 'panel', after: 0, // animatsiya: bir vaqtda keladigan detallar guruhi
       groupCount: 0, lineMeta: [],
     };
     /* Yangi guruh boshlanadi: detal shu yo'nalishdan travel sm masofadan kelib o'rniga tushadi */
-    scene.begin = (dir, travel = 45) => { scene.group = ++scene.groupCount; scene.dir = dir; scene.travel = travel; };
+    scene.begin = (dir, travel = 45, kind = 'panel', after = 0) => {
+      scene.group = ++scene.groupCount;
+      scene.dir = dir;
+      scene.travel = travel;
+      scene.kind = kind;
+      scene.after = after;
+      return scene.group;
+    };
     scene.end = () => { scene.group = 0; };
     scene.count = (id) => scene.counts.set(id, (scene.counts.get(id) || 0) + 1);
 
     scene.box = (a, b, color, countInBounds = true) => {
       const min = [0, 1, 2].map((i) => Math.min(a[i], b[i]));
       const max = [0, 1, 2].map((i) => Math.max(a[i], b[i]));
-      scene.boxes.push({ min, max, color, stage: scene.stage, group: scene.group, dir: scene.dir, travel: scene.travel });
+      scene.boxes.push({ min, max, color, stage: scene.stage, group: scene.group, dir: scene.dir, travel: scene.travel, kind: scene.kind, after: scene.after });
       if (countInBounds) {
         for (let i = 0; i < 3; i++) {
           scene.min[i] = Math.min(scene.min[i], min[i]);
@@ -70,7 +80,7 @@
   }
 
   function addPanel(scene, frame, u, v, w, h, style, text) {
-    scene.begin(frame.N, 45);
+    scene.begin(frame.N, 45, style.kind || 'panel');
     const box = (u1, v1, d1, u2, v2, d2, c) => scene.box(point(frame, u1, v1, d1), point(frame, u2, v2, d2), c);
     const g = 0.5;
     const color = style.frame;
@@ -88,6 +98,23 @@
       const at = (k * (upright ? h : w)) / count;
       if (upright) box(u + BAR, v + at - BAR / 2, PLY, u + w - BAR, v + at + BAR / 2, DEPTH - 0.6, color);
       else box(u + at - BAR / 2, v + BAR, PLY, u + at + BAR / 2, v + h - BAR, DEPTH - 0.6, color);
+    }
+
+    /* Yon profildagi teshiklar (har ~15 sm da): shtir va tortqi shu teshiklardan o'tadi */
+    const long = upright ? h : w;
+    if (long >= 40 && !style.noSlots) {
+      const slots = Math.max(2, Math.round(long / 15) - 1);
+      for (let k = 0; k < slots; k++) {
+        const at = ((k + 0.5) * long) / slots;
+        const half = 1.7;
+        if (upright) {
+          box(u + g + 0.4, v + at - half, DEPTH - 0.05, u + BAR - 0.4, v + at + half, DEPTH + 0.1, COLORS.slot);
+          box(u + w - BAR + 0.4, v + at - half, DEPTH - 0.05, u + w - g - 0.4, v + at + half, DEPTH + 0.1, COLORS.slot);
+        } else {
+          box(u + at - half, v + g + 0.4, DEPTH - 0.05, u + at + half, v + BAR - 0.4, DEPTH + 0.1, COLORS.slot);
+          box(u + at - half, v + h - BAR + 0.4, DEPTH - 0.05, u + at + half, v + h - g - 0.4, DEPTH + 0.1, COLORS.slot);
+        }
+      }
     }
 
     /* Apalavkalar chegarasi ko'rinib turishi uchun qora chiziq */
@@ -111,7 +138,7 @@
       for (const piece of column.pieces) {
         const text = `${nameOf(piece.id)}${piece.turned ? ', yotqizib' : ''} — ${face.label}`;
         const color = colorOf && colorOf(piece.id);
-        const style = piece.filler ? { face: COLORS.inner, frame: COLORS.inner }
+        const style = piece.filler ? { face: COLORS.inner, frame: COLORS.inner, kind: 'inner', noSlots: true }
           : color ? { face: color, frame: darker(color) } : { face: COLORS.plywood, frame: COLORS.frame };
         addPanel(scene, frame, u, v, column.width, piece.h, style, text);
         addLabel(scene, frame, u, v, column.width, piece.h, DEPTH,
@@ -122,22 +149,26 @@
       u += column.width;
     }
 
-    /* Choklardagi shtir-pona: qo'shni apalavkalar orasida, ramka teshiklarida */
+    /* Choklardagi shtir-pona: qo'shni apalavkalar orasida, ramka teshiklarida (har teshikka shtir, unga pona) */
     scene.stage = 2;
     let edge = 0;
     face.columns.forEach((column, i) => {
       if (i > 0) {
         let v = 0;
-        scene.begin(frame.N, 14);
         for (const piece of column.pieces) {
           const slots = Math.max(2, Math.round(piece.h / 15) - 1);
           for (let k = 0; k < slots; k++) {
             const y = v + ((k + 0.5) * piece.h) / slots;
-            scene.box(point(frame, edge - 1.8, y - 0.9, DEPTH - 0.6), point(frame, edge + 1.8, y + 0.9, DEPTH + 0.9), COLORS.pin);
+            const pin = scene.begin(frame.N, 16, 'pin');
+            scene.box(point(frame, edge - 3.2, y - 0.8, DEPTH - 0.7), point(frame, edge + 3.2, y + 0.8, DEPTH + 0.9), COLORS.pin);
+            scene.end();
+            scene.begin([0, 1, 0], 9, 'wedge', pin);
+            scene.box(point(frame, edge + 1.6, y - 1.9, DEPTH + 0.9), point(frame, edge + 4.4, y + 1.9, DEPTH + 1.7), COLORS.wedge);
+            scene.box(point(frame, edge + 2.4, y - 1.2, DEPTH + 1.7), point(frame, edge + 4.4, y + 1.2, DEPTH + 2.4), COLORS.wedge);
+            scene.end();
           }
           v += piece.h;
         }
-        scene.end();
       }
       edge += column.width;
     });
@@ -145,7 +176,7 @@
 
     /* Apalavka tushmagan joylar: taxta */
     const wood = (u1, v1, u2, v2) => {
-      scene.begin(frame.N, 30);
+      scene.begin(frame.N, 30, 'wood');
       const box = scene.box(point(frame, u1, v1, 0), point(frame, u2, v2, 2.5), COLORS.wood);
       scene.picks.push({ ...box, text: `Bo'sh joy ${Math.round(u2 - u1)}×${Math.round(v2 - v1)} sm (taxta) — ${face.label}` });
       addLabel(scene, frame, u1, v1, u2 - u1, v2 - v1, 2.5, `taxta ${Math.round(u2 - u1)}`);
@@ -170,7 +201,7 @@
     const y0 = corner.y || 0; // qatlamning balandlik boshi
     let y = y0;
     for (const piece of corner.pieces) {
-      scene.begin([sx, 0, sz], 40);
+      scene.begin([sx, 0, sz], 40, 'outer');
       const top = y + piece.h - 0.6;
       /* 1-qanot 1-apalavka ramkasining chekka yuziga, 2-qanot 2-apalavkaning chekka yuziga taqalgan */
       const a = scene.box([x, y, z], [x + sx * thick, top, z + sz * leg], COLORS.outer);
@@ -180,8 +211,8 @@
       /* Shtir-ponalar: qanotdan ramka teshigiga o'tadi */
       scene.stage = 2;
       for (let k = y + 15; k < top; k += 30) {
-        scene.box([x + sx * thick, k, z + sz * 3], [x + sx * (thick + 3), k + 1.8, z + sz * 4.8], COLORS.floor);
-        scene.box([x + sx * 3, k, z + sz * thick], [x + sx * 4.8, k + 1.8, z + sz * (thick + 3)], COLORS.floor);
+        scene.box([x + sx * thick, k, z + sz * 3], [x + sx * (thick + 3), k + 1.8, z + sz * 4.8], COLORS.pin);
+        scene.box([x + sx * 3, k, z + sz * thick], [x + sx * 4.8, k + 1.8, z + sz * (thick + 3)], COLORS.pin);
       }
       scene.stage = 1;
       scene.end();
@@ -198,7 +229,7 @@
     let v = 0;
     for (const piece of corner.pieces) {
       const text = nameOf(piece.id);
-      const style = { face: COLORS.inner, frame: COLORS.inner };
+      const style = { face: COLORS.inner, frame: COLORS.inner, kind: 'inner', noSlots: true };
       addPanel(scene, { P: [x, y0, z], U: [sx, 0, 0], V: [0, 1, 0], N: [0, 0, sz] }, 0, v, corner.size, piece.h, style, text);
       addPanel(scene, { P: [x, y0, z], U: [0, 0, sz], V: [0, 1, 0], N: [sx, 0, 0] }, 0, v, corner.size, piece.h, style, text);
       scene.count(piece.id);
@@ -252,6 +283,19 @@
     /* Yerdagi monolit tomga ko'tarib ko'rsatiladi; boshqa qismning tepasida uning balandligida turadi */
     const lift = shape.type === 'plita' && shape.onto == null ? 20 : 0;
 
+    /* Beton quyiladigan joy: yerdagi iz (qolip shuni o'rab turadi) */
+    const foot = (x1, z1, x2, z2) => scene.box([x1, -0.5, z1], [x2, 3, z2], COLORS.concrete, false);
+    if (shape.rects) {
+      const [fx] = center(0);
+      for (const [x1, z1, x2, z2] of shape.rects) foot(fx + x1, z1, fx + x2, z2);
+    } else if (shape.type === 'kolonna' || (shape.type === 'devor' && shape.L)) {
+      const half = shape.type === 'kolonna' ? [shape.a / 2, shape.b / 2] : [shape.L / 2, (shape.t || 20) / 2];
+      for (let unit = 0; unit < shape.count; unit++) {
+        const [fx, fz] = center(unit);
+        foot(fx - half[0], fz - half[1], fx + half[0], fz + half[1]);
+      }
+    }
+
     for (const face of result.faces) {
       if (face.place.part !== shape.part) continue;
       const { unit, x, z, ux, uz, nx, nz } = face.place;
@@ -292,12 +336,25 @@
       const from = Math.max(tie.from, tie.to) + reach;
       const to = Math.min(tie.from, tie.to) - reach;
       const sign = tie.from >= tie.to ? 1 : -1;
-      scene.begin(tie.axis === 'x' ? [0, 0, sign] : [sign, 0, 0], 70);
+      const dir = tie.axis === 'x' ? [0, 0, sign] : [sign, 0, 0];
       for (const y of tie.heights) {
-        if (tie.axis === 'x') scene.box([cx + tie.at - 0.4, y - 1.5, cz + from], [cx + tie.at + 0.4, y + 1.5, cz + to], COLORS.tie);
-        else scene.box([cx + from, y - 1.5, cz + tie.at - 0.4], [cx + to, y + 1.5, cz + tie.at + 0.4], COLORS.tie);
+        /* Tortqi: yassi temir, ikki chekkasiga pona uriladi */
+        const bar = scene.begin(dir, 70, 'tie');
+        const wedges = [];
+        if (tie.axis === 'x') {
+          scene.box([cx + tie.at - 0.5, y - 1.5, cz + from], [cx + tie.at + 0.5, y + 1.5, cz + to], COLORS.tie);
+          wedges.push([[cx + tie.at - 1.7, y - 2.9, cz + from - 3.2], [cx + tie.at + 1.7, y + 2.9, cz + from - 1.4]],
+            [[cx + tie.at - 1.7, y - 2.9, cz + to + 1.4], [cx + tie.at + 1.7, y + 2.9, cz + to + 3.2]]);
+        } else {
+          scene.box([cx + from, y - 1.5, cz + tie.at - 0.5], [cx + to, y + 1.5, cz + tie.at + 0.5], COLORS.tie);
+          wedges.push([[cx + from - 3.2, y - 2.9, cz + tie.at - 1.7], [cx + from - 1.4, y + 2.9, cz + tie.at + 1.7]],
+            [[cx + to + 1.4, y - 2.9, cz + tie.at - 1.7], [cx + to + 3.2, y + 2.9, cz + tie.at + 1.7]]);
+        }
+        scene.end();
+        scene.begin([0, 1, 0], 8, 'tiewedge', bar);
+        for (const [min, max] of wedges) scene.box(min, max, COLORS.wedge);
+        scene.end();
       }
-      scene.end();
     }
 
     /* Truba: apalavka ramkasining tashqi tomonida, ilgak bilan (gorizontalga katta, tikka kichik) */
@@ -310,22 +367,24 @@
       const xs = [seg.x1, seg.x2].map((v) => cx + v + seg.nx * out);
       const zs = [seg.z1, seg.z2].map((v) => cz + v + seg.nz * out);
       const lift = shape.type === 'plita' && shape.onto == null ? 20 : 0;
-      scene.begin([seg.nx, 0, seg.nz], 45);
+      const pipeGroup = scene.begin([seg.nx, 0, seg.nz], 45, 'pipe');
       const box = scene.box(
         [Math.min(...xs) - half, seg.y1 + lift - (seg.kind === 'h' ? half : 0), Math.min(...zs) - half],
         [Math.max(...xs) + half, seg.y2 + lift + (seg.kind === 'h' ? half : 0), Math.max(...zs) + half],
         COLORS.pipe);
       scene.picks.push({ ...box, text: seg.kind === 'h' ? 'Truba (katta ilgak bilan)' : 'Truba (kichik ilgak bilan)', stage: 4 });
+      scene.end();
       const reach = seg.kind === 'h' ? 3.6 : 2.9;
       for (let k = 0; k < seg.hooks; k++) {
+        scene.begin([seg.nx, 0, seg.nz], 14, 'hook', pipeGroup);
         const t = (k + 0.5) / seg.hooks;
         const hx = xs[0] + (xs[1] - xs[0]) * t;
         const hz = zs[0] + (zs[1] - zs[0]) * t;
         const hy = seg.y1 + (seg.y2 - seg.y1) * t + lift;
         const along = seg.kind === 'h' ? [Math.abs(seg.x2 - seg.x1) > 0 ? 1.2 : reach, Math.abs(seg.z2 - seg.z1) > 0 ? 1.2 : reach] : [reach, reach];
         scene.box([hx - along[0], seg.kind === 'v' ? hy - 1.2 : hy - reach, hz - along[1]], [hx + along[0], seg.kind === 'v' ? hy + 1.2 : hy + reach, hz + along[1]], COLORS.hook);
+        scene.end();
       }
-      scene.end();
     }
     scene.stage = 1;
   }
@@ -494,7 +553,7 @@
       scene.picks = scene.picks.filter((pick) => (pick.stage || 1) <= upTo);
     }
     if (scene.boxes.length) {
-      const m = 60;
+      const m = 900;
       scene.box([scene.min[0] - m, -3, scene.min[2] - m], [scene.max[0] + m, -0.5, scene.max[2] + m], COLORS.floor, false);
     }
     return scene;
@@ -551,44 +610,179 @@
   }
 
   /*
-   * Yig'ish animatsiyasi: detallar ketma-ket (qadam bo'yicha: apalavka, shtir-pona, tortqi, truba)
-   * o'z joyiga siljib keladi. reveal(time) — shu vaqtdagi ko'rinish funksiyasi.
+   * Yig'ish ko'rsatmasi (qo'llanma): ishni ichki burchakdan boshlab, har bir turdagi detalni avval
+   * bitta joyda sekin va yaqindan, so'ng qolganini tez ko'rsatadi. Kamera, izoh va tepada "mana shu yerga"
+   * belgilari vaqt bo'yicha beriladi. time — soniya (tezlik tashqarida ko'paytiriladi).
    */
-  function animation(scene) {
-    const PAUSE = 0.6;
-    const FLY = 0.55;
-    const byStage = new Map();
+  function guide(scene, overview) {
+    const info = new Map();
     for (const box of scene.boxes) {
       if (!box.group) continue;
-      if (!byStage.has(box.stage)) byStage.set(box.stage, new Map());
-      const groups = byStage.get(box.stage);
-      const at = groups.get(box.group) || { group: box.group, y: Infinity, p: Infinity };
-      at.y = Math.min(at.y, box.min[1]);
-      at.p = Math.min(at.p, box.min[0] + box.min[2]);
-      groups.set(box.group, at);
+      let g = info.get(box.group);
+      if (!g) {
+        g = { id: box.group, kind: box.kind, after: box.after, dir: box.dir, travel: box.travel, min: [...box.min], max: [...box.max] };
+        info.set(box.group, g);
+      } else {
+        for (let i = 0; i < 3; i++) { g.min[i] = Math.min(g.min[i], box.min[i]); g.max[i] = Math.max(g.max[i], box.max[i]); }
+      }
     }
-    const start = new Map();
-    const spans = [];
-    let cursor = 0.4;
-    for (const stage of [...byStage.keys()].sort((a, b) => a - b)) {
-      /* Pastdan tepaga, chapdan o'ngga */
-      const list = [...byStage.get(stage).values()].sort((a, b) => Math.round(a.y / 8) - Math.round(b.y / 8) || a.p - b.p);
-      const length = Math.min(8, Math.max(1.8, list.length * 0.16));
-      list.forEach((entry, i) => start.set(`${stage}:${entry.group}`, cursor + (list.length > 1 ? (i / (list.length - 1)) * (length - FLY) : 0)));
-      spans.push({ stage, from: cursor, to: cursor + length });
-      cursor += length + PAUSE;
-    }
-    return {
-      duration: cursor,
-      stageAt: (time) => {
-        const found = spans.find((span) => time < span.to + PAUSE) || spans[spans.length - 1];
-        return found ? found.stage : 1;
+    const all = [...info.values()];
+    all.forEach((g) => { g.c = [0, 1, 2].map((i) => (g.min[i] + g.max[i]) / 2); });
+    const kids = new Map();
+    for (const g of all) if (g.after) kids.set(g.after, [...(kids.get(g.after) || []), g]);
+    const ofKind = (...kinds) => all.filter((g) => kinds.includes(g.kind) && !g.after);
+
+    const middle = scene.min[0] === Infinity ? [0, 0, 0] : [0, 1, 2].map((i) => (scene.min[i] + scene.max[i]) / 2);
+    const first = ofKind('inner')[0] || ofKind('outer')[0] || ofKind('panel')[0];
+    const D = first ? first.c : middle;
+    const dist = (g) => (g.c[0] - D[0]) ** 2 + (g.c[2] - D[2]) ** 2 + ((g.c[1] - D[1]) * 0.35) ** 2;
+    const nearest = (list, n) => [...list].sort((a, b) => dist(a) - dist(b)).slice(0, n);
+    const union = (list) => {
+      const min = [0, 1, 2].map((i) => Math.min(...list.map((g) => g.min[i])));
+      const max = [0, 1, 2].map((i) => Math.max(...list.map((g) => g.max[i])));
+      return { min, max, c: [0, 1, 2].map((i) => (min[i] + max[i]) / 2) };
+    };
+    const yawOf = (dir) => Math.atan2(dir[0], dir[2]);
+    const sumDir = (list) => list.reduce((a, g) => [a[0] + g.dir[0], 0, a[2] + g.dir[2]], [0, 0, 0]);
+
+    const PHASES = [
+      {
+        kinds: ['inner'], title: 'Ichki burchak',
+        text: "Ishni ichki burchakdan boshlang. Ichki burchak — devorlar tutashgan, ichkariga kirgan (botiq) burchakka betonga taqab qo'yiladigan 10×10 sm li profil. U ikki devorning apalavkalarini bir-biriga bog'laydi, shuning uchun u birinchi o'rnatiladi.",
+        where: "Ichki burchak mana shu yerga", done: 'Joyiga o‘rnatildi',
+        pick: (list) => { const c = nearest(list, 1)[0]; return list.filter((g) => Math.hypot(g.c[0] - c.c[0], g.c[2] - c.c[2]) < 30).sort((a, b) => a.min[1] - b.min[1]).slice(0, 4); },
+        view: (u, list) => { const d = sumDir(list); return { target: [u.c[0], Math.min(u.c[1], 70), u.c[2]], distance: 210, yaw: yawOf(d), pitch: 0.38 }; },
       },
+      {
+        kinds: ['panel', 'wood'], title: 'Apalavkalar',
+        text: "Burchakning ikki yoniga apalavkalarni tik qilib, ramkasi tashqariga qarab turg'azing. Ro'baro' devor tomonga ham xuddi shu razmerdagi apalavkalar qo'yiladi — keyin tortqi aynan ular orasidan o'tadi.",
+        where: "Apalavka burchakka taqab turadi", done: 'Burchakka taqab qo‘yildi',
+        pick: (list) => nearest(list.filter((g) => g.kind === 'panel'), 2),
+        view: (u, list) => ({ target: [u.c[0], Math.min(u.c[1], 75), u.c[2]], distance: 290, yaw: yawOf(sumDir(list)) + 0.6, pitch: 0.3 }),
+      },
+      {
+        kinds: ['outer'], title: 'Tashqi burchak',
+        text: "Beton tashqariga bo'rtib chiqqan burchaklarga tashqi burchak qo'yiladi. U ikki apalavkaning chetiga tirab turadi va ularni burchak bo'yicha bir-biriga ushlab turadi.",
+        where: "Tashqi burchak mana shu yerga", done: 'Joyiga o‘rnatildi',
+        pick: (list) => { const c = nearest(list, 1)[0]; return list.filter((g) => Math.hypot(g.c[0] - c.c[0], g.c[2] - c.c[2]) < 20).sort((a, b) => a.min[1] - b.min[1]).slice(0, 3); },
+        view: (u, list) => ({ target: [u.c[0], Math.min(u.c[1], 70), u.c[2]], distance: 230, yaw: yawOf(sumDir(list)), pitch: 0.35 }),
+      },
+      {
+        kinds: ['pin'], title: 'Shtir va pona',
+        text: "Qo'shni apalavkalar chokida ramkaning yon profilida teshiklar bor (120 li chokda 7 ta). Har teshikka shtirni soling, so'ng ponani (qizil) bolg'a bilan urib qotiring. Shunda ikki apalavka bir tekisda mahkam turadi.",
+        where: "Shtir shu teshikka kiradi", done: 'Pona uriladi',
+        pick: (list) => nearest(list, 3),
+        view: (u, list) => ({ target: [u.c[0], u.c[1], u.c[2]], distance: 105, yaw: yawOf(sumDir(list)) + 0.35, pitch: 0.14 }),
+      },
+      {
+        kinds: ['tie'], title: 'Tortqi',
+        text: "Ro'baro' devorlar betonning bosimidan ketib qolmasligi uchun tortqi qo'yiladi. Tortqi ikkala apalavkaning ro'baro' teshigidan (7 tadan 2-, 4-, 6-teshik) o'tadi, ikki uchiga pona uriladi. Tortqi uzunligi devor qalinligiga teng.",
+        where: "Tortqi shu teshiklardan o‘tadi", done: 'Ikki uchiga pona uriladi',
+        pick: (list) => nearest(list, 2),
+        view: (u, list) => { const d = list[0].dir; return { target: [u.c[0], u.c[1], u.c[2]], distance: 190, yaw: Math.atan2(-d[2], d[0]) + 0.35, pitch: 0.32 }; },
+      },
+      {
+        kinds: ['pipe'], title: 'Truba va ilgak',
+        text: "Trubani apalavka qatorlariga ilgak bilan mahkamlang: gorizontal trubaga katta ilgak, tik trubaga kichik ilgak (3 m trubaga 4–5 ta). Truba qolipni to'g'ri va qattiq ushlab turadi.",
+        where: "Truba shu qatorga ilinadi", done: 'Ilgak bilan mahkamlandi',
+        pick: (list) => nearest(list, 1),
+        view: (u, list) => ({ target: [u.c[0], u.c[1], u.c[2]], distance: 230, yaw: yawOf(sumDir(list)) + 0.3, pitch: 0.28 }),
+      },
+    ];
+
+    const SLOW = 2.4; // birinchi (namuna) detal kelish vaqti
+    const FAST = 0.55;
+    const start = new Map();
+    const fly = new Map();
+    const steps = [];
+    const keys = []; // kamera kalitlari
+    const marks = []; // belgilar oynasi: [t0, t1, pos, where, done, doneAt]
+    const orbit = (t) => overview.yaw + 0.05 * t;
+    const home = (t) => ({ target: overview.target, distance: overview.distance, yaw: orbit(t), pitch: overview.pitch });
+    keys.push({ t: 0, cam: home(0) });
+    let t = 1.5;
+
+    for (const phase of PHASES) {
+      const list = ofKind(...phase.kinds);
+      if (!list.length) continue;
+      const demo = phase.pick(list);
+      const demoSet = new Set(demo.map((g) => g.id));
+      const rest = list.filter((g) => !demoSet.has(g.id));
+      const box = union(demo);
+      const close = phase.view(box, demo);
+      const stepStart = t;
+
+      keys.push({ t, cam: home(t) });
+      keys.push({ t: t + 1.8, cam: close });
+      /* Joyi ko'rsatiladi, keyin namuna detal(lar) birin-ketin keladi */
+      let at = t + 3.6;
+      const arrive = [];
+      demo.forEach((g) => {
+        start.set(g.id, at);
+        fly.set(g.id, SLOW);
+        arrive.push(at);
+        at += SLOW + 0.9;
+        for (const kid of kids.get(g.id) || []) {
+          start.set(kid.id, at - 0.9 - SLOW * 0.2);
+          fly.set(kid.id, 1.3);
+        }
+        if ((kids.get(g.id) || []).length) at += 1.2;
+      });
+      const demoEnd = at + 1.2;
+      marks.push({ t0: t + 1.0, t1: demoEnd, pos: [box.c[0], Math.min(box.max[1], box.min[1] + 95), box.c[2]], where: phase.where, done: phase.done, doneAt: arrive[arrive.length - 1] + SLOW });
+      keys.push({ t: demoEnd, cam: close });
+
+      /* Qolganlari tez, umumiy ko'rinishda */
+      const order = [...rest].sort((a, b) => Math.round(a.min[1] / 8) - Math.round(b.min[1] / 8) || (a.min[0] + a.min[2]) - (b.min[0] + b.min[2]));
+      const fastLen = order.length ? Math.min(7, Math.max(1.6, order.length * 0.1)) : 0;
+      const fastStart = demoEnd + 1.6;
+      keys.push({ t: fastStart - 0.2, cam: home(fastStart) });
+      order.forEach((g, i) => {
+        start.set(g.id, fastStart + (order.length > 1 ? (i / (order.length - 1)) * (fastLen - FAST) : 0));
+        fly.set(g.id, FAST);
+        for (const kid of kids.get(g.id) || []) {
+          start.set(kid.id, start.get(g.id) + FAST * 0.8);
+          fly.set(kid.id, FAST);
+        }
+      });
+      t = fastStart + fastLen + 1.0;
+      steps.push({ title: phase.title, text: phase.text, t0: stepStart, t1: t });
+    }
+    /* Oxirgi: hammasi tayyor, sahna sekin aylanadi */
+    keys.push({ t, cam: home(t) });
+    steps.push({ title: 'Tayyor', text: "Hamma detal o'z joyida. Aylantirib ko'ring yoki ko'rsatmani qayta boshlang.", t0: t, t1: t + 5 });
+    const duration = t + 5;
+    keys.push({ t: duration, cam: home(duration) });
+
+    const smooth = (x) => x * x * (3 - 2 * x);
+    const lerp = (a, b, k) => a + (b - a) * k;
+    const angle = (a, b, k) => { const d = Math.atan2(Math.sin(b - a), Math.cos(b - a)); return a + d * k; };
+
+    return {
+      duration, steps,
+      stepAt: (time) => { let k = 0; steps.forEach((step, i) => { if (time >= step.t0) k = i; }); return k; },
+      camera: (time) => {
+        let i = 0;
+        while (i < keys.length - 2 && time > keys[i + 1].t) i++;
+        const a = keys[i];
+        const b = keys[i + 1];
+        const k = smooth(Math.min(1, Math.max(0, (time - a.t) / Math.max(0.001, b.t - a.t))));
+        return {
+          target: [0, 1, 2].map((n) => lerp(a.cam.target[n], b.cam.target[n], k)),
+          distance: lerp(a.cam.distance, b.cam.distance, k),
+          yaw: angle(a.cam.yaw, b.cam.yaw, k),
+          pitch: lerp(a.cam.pitch, b.cam.pitch, k),
+        };
+      },
+      callouts: (time) => marks.filter((m) => time >= m.t0 && time <= m.t1)
+        .map((m) => ({ pos: m.pos, text: time < m.doneAt ? m.where : m.done, done: time >= m.doneAt })),
       reveal: (time) => (box) => {
         if (!box.group) return [0, 0, 0];
-        const local = (time - start.get(`${box.stage}:${box.group}`)) / FLY;
+        const s0 = start.get(box.group);
+        if (s0 === undefined) return [0, 0, 0];
+        const local = (time - s0) / fly.get(box.group);
         if (!(local > 0)) return null;
-        const k = (1 - Math.min(1, local)) ** 3 * box.travel;
+        const k = (1 - Math.min(1, local)) ** 3 * box.travel * (fly.get(box.group) > 1 ? 1.4 : 1);
         return [box.dir[0] * k, box.dir[1] * k, box.dir[2] * k];
       },
     };
@@ -718,6 +912,7 @@
     let scene = null;
     let revealFn = null;
     let walk = null; // sayr holati
+    let callouts = []; // ko'rsatma belgilari
     const camera = { yaw: 0.6, pitch: 0.4, distance: 500, target: [0, 0, 0], start: null };
 
     /* Kamera o'qlari: oldinga, o'ngga, yuqoriga */
@@ -791,6 +986,60 @@
       });
     }
 
+    /* Ko'rsatma belgilari: yonib-o'chuvchi halqa va izoh oynasi */
+    function drawCallouts(project, w, h) {
+      const phase = (performance.now() / 1000) % 1.3 / 1.3;
+      for (const mark of callouts) {
+        const p = project(mark.pos);
+        if (!p) continue;
+        const color = mark.done ? '#16a34a' : '#f7b500';
+        pen.save();
+        pen.lineWidth = 3;
+        pen.strokeStyle = color;
+        pen.globalAlpha = mark.done ? 0.9 : 1 - phase * 0.7;
+        pen.beginPath();
+        pen.arc(p[0], p[1], 14 + phase * 22, 0, Math.PI * 2);
+        pen.stroke();
+        pen.globalAlpha = 1;
+        pen.fillStyle = color;
+        pen.beginPath();
+        pen.arc(p[0], p[1], 5, 0, Math.PI * 2);
+        pen.fill();
+
+        pen.font = '700 14px system-ui, "Segoe UI", sans-serif';
+        const maxWidth = Math.min(240, w - 24);
+        const words = mark.text.split(' ');
+        const lines = [];
+        let line = '';
+        for (const word of words) {
+          const test = line ? `${line} ${word}` : word;
+          if (pen.measureText(test).width > maxWidth - 20 && line) { lines.push(line); line = word; } else line = test;
+        }
+        lines.push(line);
+        const boxW = Math.max(...lines.map((l) => pen.measureText(l).width)) + 20;
+        const boxH = lines.length * 19 + 14;
+        const bx = Math.min(w - boxW - 8, Math.max(8, p[0] + 34));
+        const by = Math.min(h - boxH - 8, Math.max(8, p[1] - 70 - boxH));
+        pen.strokeStyle = color;
+        pen.lineWidth = 2;
+        pen.beginPath();
+        pen.moveTo(p[0], p[1]);
+        pen.lineTo(Math.min(bx + boxW, Math.max(bx, p[0])), by + boxH);
+        pen.stroke();
+        pen.fillStyle = 'rgba(255, 255, 255, 0.97)';
+        pen.strokeStyle = color;
+        pen.beginPath();
+        pen.roundRect ? pen.roundRect(bx, by, boxW, boxH, 9) : pen.rect(bx, by, boxW, boxH);
+        pen.fill();
+        pen.stroke();
+        pen.fillStyle = '#111827';
+        pen.textAlign = 'left';
+        pen.textBaseline = 'middle';
+        lines.forEach((l, i) => pen.fillText(l, bx + 10, by + 7 + 9.5 + i * 19));
+        pen.restore();
+      }
+    }
+
     /* Har bir apalavka ustiga razmerini yozish: faqat ko'rinib turgan va sig'adiganlariga */
     function drawLabels(width, height, ratio) {
       if (overlay.width !== width || overlay.height !== height) {
@@ -801,7 +1050,7 @@
       const w = width / ratio;
       const h = height / ratio;
       pen.clearRect(0, 0, w, h);
-      if (!scene || revealFn || walk) return; // animatsiya va sayr paytida yozuvlar yo'q
+      if (!scene) return;
 
       const { f, r, u, eye } = basis();
       const tanY = Math.tan(FOV / 2);
@@ -815,6 +1064,8 @@
         return [((x / (z * tanX) + 1) * w) / 2, ((1 - y / (z * tanY)) * h) / 2, z];
       };
       const middle = (a, b, k) => a.map((value, i) => value + (b[i] - value) * k);
+      drawCallouts(project, w, h);
+      if (revealFn || walk) return; // animatsiya va sayr paytida yozuvlar yo'q
 
       pen.font = '600 11px system-ui, "Segoe UI", sans-serif';
       pen.textAlign = 'center';
@@ -911,9 +1162,11 @@
     }
 
     /* Animatsiya kadri: reveal(box) yoki null (hammasi joyida), kamerani dyaw radianga burish */
-    function frame(reveal, dyaw) {
+    function frame(reveal, dyaw, cam, marks) {
       if (!scene) return;
       revealFn = reveal;
+      callouts = marks || [];
+      if (cam) Object.assign(camera, cam);
       upload('solid', triangles(scene.boxes, reveal));
       upload('lines', lineData(movingLines(scene, reveal), [0.08, 0.06, 0.02]));
       camera.yaw -= dyaw || 0;
@@ -1146,7 +1399,7 @@
       walk.raf = requestAnimationFrame(tick);
     }
 
-    return { element, canvas, show, zoom, reset, turn, frame, startWalk, stopWalk, get walking() { return Boolean(walk); } };
+    return { element, canvas, show, zoom, reset, turn, frame, startWalk, stopWalk, overview: () => ({ ...camera.start }), get walking() { return Boolean(walk); } };
   }
 
   /* Nur qutiga limit gacha tegsa masofani, aks holda null qaytaradi */
@@ -1164,7 +1417,7 @@
     return from;
   }
 
-  const api = { buildScene, planSvg, create, animation, COLORS, PALETTE };
+  const api = { buildScene, planSvg, create, guide, COLORS, PALETTE };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.View3D = api;
 })(typeof window !== 'undefined' ? window : globalThis);

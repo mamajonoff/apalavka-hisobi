@@ -537,3 +537,28 @@ details[open] summary { margin-bottom: 12px; }
 }
 canvas.view3d { touch-action: none; }
 @media (pointer: coarse) { .view3d-hud { font-size: 0.68rem; padding: 5px 8px; } }
+
+/* Yig'ish ko'rsatmasi */
+.tour { margin: 6px 0 12px; padding: 12px 14px; border-radius: 12px; background: #fff7dd; border-left: 6px solid #f7b500; }
+.tour[hidden] { display: none; }
+.tour-title { margin: 0 0 4px; font-size: 1.1rem; }
+.tour-text { margin: 0 0 10px; font-size: 1rem; line-height: 1.45; }
+.tour .tools { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.tour .tools select, .tour .tools button { padding: 8px 12px; font: inherit; }
+.tour-steps { margin-top: 4px; }
+
+.tour-caption {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(17, 24, 39, 0.86);
+  color: #fff;
+  font-size: 0.98rem;
+  line-height: 1.45;
+  pointer-events: none;
+}
+.tour-caption .tour-title { display: block; margin-bottom: 4px; color: #f7b500; font-size: 1.1rem; }
+@media (pointer: coarse) { .tour-caption { font-size: 0.82rem; padding: 8px 10px; } .tour-caption .tour-title { font-size: 0.95rem; } }
