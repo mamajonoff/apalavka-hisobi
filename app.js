@@ -888,7 +888,11 @@
       el('p', { class: 'hint' }, "Surib aylantiring, ikki barmoq yoki g'ildirak bilan kattalashtiring. Yaqinlashtirsangiz, kichik apalavkalarning ham razmeri chiqadi."));
   }
 
+  let lastResult = null;
+  let clientMode = false; // mijozga ko'rsatish: ichki hisob-kitob yashiriladi
+
   function renderResult(result) {
+    lastResult = result;
     const box = $('#result');
     box.replaceChildren();
     if (result.errors.length) box.append(el('div', { class: 'error card' }, result.errors.map((e) => el('p', null, e))));
@@ -1040,7 +1044,56 @@
       el('summary', null, 'Tomonma-tomon chizma (razmerlari bilan)'),
       faces.map(({ entry, count }) => drawFace(entry, count, items)));
 
-    box.append(summary, pricingCard(result), planCard(result), editorCard(result, items), view3dCard(result, items), drawings);
+    const modeBar = el('div', { class: 'segments view-mode', role: 'group', 'aria-label': "Ko'rinish turi" },
+      [[false, 'Hisob'], [true, 'Mijoz uchun']].map(([value, text]) => el('button', {
+        type: 'button', 'aria-pressed': String(clientMode === value),
+        onclick: () => { clientMode = value; renderResult(lastResult); window.scrollTo({ top: $('#result').offsetTop - 70 }); },
+      }, text)));
+
+    if (clientMode) box.append(modeBar, clientCard(result), view3dCard(result, items));
+    else box.append(modeBar, summary, pricingCard(result), planCard(result), editorCard(result, items), view3dCard(result, items), drawings);
+  }
+
+  /* Mijoz uchun taklif: faqat nima kerakligi, narxi va yig'ilishi; ombor va ichki ogohlantirishlarsiz */
+  function partText(part, shape) {
+    const m = (cm) => `${+(cm / 100).toFixed(2)} m`;
+    const high = shape.H ? `, balandligi ${shape.H} sm` : '';
+    if (part.type === 'devor' && (part.form === 'g' || part.form === 'p')) return `${part.form === 'g' ? 'Г' : 'П'} shakldagi devor, qalinligi ${part.t} sm${high}`;
+    if (part.type === 'devor') return `Devor ${m(part.L)}, qalinligi ${part.t} sm${high}${part.count > 1 ? `, ${part.count} ta` : ''}`;
+    if (part.type === 'kolonna') return `Kolonna ${part.a}×${part.b} sm${high}${part.count > 1 ? `, ${part.count} ta` : ''}`;
+    if (part.type === 'karkas') return `${part.N} ta kolonna ${part.a}×${part.b} sm va ular orasida ${part.t} sm devor${high}`;
+    if (part.type === 'reja') return `Uy ${m(shape.A)} × ${m(shape.B)}${high}`;
+    if (part.type === 'plita' && part.beam) return `Regil ${m(shape.A)} × ${m(shape.B)}, balandligi ${shape.T} sm`;
+    return `Monolit ${m(shape.A)} × ${m(shape.B)}`;
+  }
+
+  function clientCard(result) {
+    const t = Calc.pricing(result, state.inventory, state.prices, state.discount);
+    const priced = t.lines.some((line) => line.price > 0);
+    const weighed = t.weight > 0;
+    const now = new Date();
+    const today = [now.getDate(), now.getMonth() + 1].map((n) => String(n).padStart(2, '0')).concat(now.getFullYear()).join('.');
+    const rows = t.lines.map((line) => el('tr', null,
+      el('td', null, itemName(line)),
+      el('td', null, `${line.count} dona`),
+      priced ? el('td', null, line.price > 0 ? grouped(line.price) : '—') : null,
+      priced ? el('td', null, line.price > 0 ? grouped(line.sum) : '—') : null));
+    return el('div', { class: 'card client' },
+      el('h2', null, 'Qolip taklifi'),
+      el('p', { class: 'hint' }, today),
+      el('h3', { class: 'sub' }, 'Obyekt'),
+      el('ul', { class: 'plain' }, result.shapes.map((shape) => el('li', null, partText(state.parts[shape.part], shape)))),
+      el('h3', { class: 'sub' }, 'Nimalar kerak'),
+      el('table', null,
+        el('thead', null, el('tr', null, el('th', null, 'Tovar'), el('th', null, 'Soni'), priced ? el('th', null, "Narxi, so'm") : null, priced ? el('th', null, "Summa, so'm") : null)),
+        el('tbody', null, rows)),
+      priced || weighed ? el('div', { class: 'totals' }, [
+        priced ? el('div', null, el('span', null, 'Jami summa'), el('b', null, money(t.subtotal))) : null,
+        weighed ? el('div', null, el('span', null, "Jami og'irlik"), el('b', null, kilo(t.weight))) : null,
+        priced && t.amount ? el('div', { class: t.amount > 0 ? 'cut' : null }, el('span', null, t.amount > 0 ? 'Chegirma' : 'Ustama'), el('b', null, money(-t.amount))) : null,
+        priced ? el('div', { class: 'grand' }, el('span', null, "To'lanadigan summa"), el('b', null, money(t.total))) : null,
+      ].filter(Boolean)) : null,
+      el('div', { class: 'tools' }, el('button', { type: 'button', onclick: () => window.print() }, 'Chop etish')));
   }
 
   /* ---------- Narx, og'irlik va chegirma ---------- */

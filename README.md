@@ -71,3 +71,7 @@ Hisobdan keyin "Qo'lda terish" oynasida tomonni tanlang yoki tepadan chizmada ap
 - `manifest.webmanifest`, `sw.js` — saytga joylanganda telefonga o'rnatish uchun
 - `view3d.js` — 3D ko'rinish (tashqi kutubxonasiz)
 - Test: `node --test test/calc.test.js test/view3d.test.js test/plan.test.js test/pricing.test.js test/layers.test.js`
+
+## Mijoz uchun ko'rinish
+
+Natija tepasida **Hisob | Mijoz uchun** tugmasi bor. "Mijoz uchun" ko'rinishda ombor qoldig'i, ogohlantirishlar, qo'lda terish va chegirma sozlamalari yashirinadi: obyekt tavsifi, nimalar kerakligi (soni, narxi, summasi), chegirma va to'lanadigan summa, so'ng 3D, yig'ish tartibi va yig'ish videosi chiqadi. "Chop etish" bilan qog'ozga yoki PDF ga chiqariladi.
