@@ -748,6 +748,26 @@
   }
   const pickInfo = el('p', { class: 'pick', 'aria-live': 'polite' });
 
+  /* Yig'ish videosi (YouTube): faqat ochilganda yuklanadi, internet kerak */
+  const VIDEO_ID = 'kiJyyUGO6jM';
+  function assemblyVideo() {
+    const box = el('details', { class: 'video' },
+      el('summary', null, "Yig'ish videosi", el('small', null, 'apalavka qanday terilishi (YouTube)')));
+    box.addEventListener('toggle', () => {
+      if (!box.open || box.querySelector('iframe')) return;
+      box.append(
+        el('div', { class: 'video-frame' }, el('iframe', {
+          src: `https://www.youtube-nocookie.com/embed/${VIDEO_ID}?rel=0`,
+          title: "Apalavka yig'ish videosi", loading: 'lazy', allowfullscreen: true,
+          allow: 'accelerometer; autoplay; encrypted-media; picture-in-picture; fullscreen',
+          referrerpolicy: 'strict-origin-when-cross-origin',
+        })),
+        el('p', { class: 'hint' }, "Video ochilmasa yoki internet bo'lmasa: ",
+          el('a', { href: `https://youtu.be/${VIDEO_ID}`, target: '_blank', rel: 'noopener' }, "YouTube'da ochish")));
+    });
+    return box;
+  }
+
   function view3dCard(result, items) {
     if (viewer === undefined) {
       viewer = View3D.create((text) => { pickInfo.textContent = text || 'Detalni bossangiz, razmeri shu yerda chiqadi.'; });
@@ -775,6 +795,37 @@
       ...(hw.pipes ? [{ title: 'Truba', text: `Trubani apalavka qatorlari chetiga qo'ying: gorizontal trubaga katta ilgak, tik trubaga kichik ilgak. ${hw.pipes.byLength.map((p) => `${p.length} sm truba — ${p.count} ta`).join(', ')}; ilgak: katta ${hw.pipes.bigHooks}, kichik ${hw.pipes.smallHooks}.` }] : []),
     ];
     const stageTabs = el('div', { class: 'segments' });
+    /* Mijozga ko'rsatish: qadamlar o'zi ketma-ket ochiladi, sahna sekin aylanadi */
+    let playing = null;
+    const stopPlay = () => {
+      if (!playing) return;
+      clearInterval(playing.spin);
+      clearTimeout(playing.next);
+      playing = null;
+      playButton.textContent = "▶ Yig'ishni ko'rsat";
+    };
+    function startPlay() {
+      stopPlay();
+      stage = 1;
+      render(true);
+      playButton.textContent = "■ To'xtatish";
+      playing = {
+        spin: setInterval(() => {
+          if (!document.body.contains(viewer.element)) return stopPlay();
+          viewer.turn(-1.6, 0);
+        }, 50),
+        next: null,
+      };
+      const advance = () => {
+        if (!playing) return;
+        if (stage >= steps.length) { stage = null; render(true); stopPlay(); return; }
+        stage += 1;
+        render(true);
+        playing.next = setTimeout(advance, 3500);
+      };
+      playing.next = setTimeout(advance, 3500);
+    }
+    const playButton = el('button', { type: 'button', class: 'play', onclick: () => (playing ? stopPlay() : startPlay()) }, "▶ Yig'ishni ko'rsat");
     const stageText = el('p', { class: 'hint stage-text' });
 
     /* Hozir ko'rinib turgan narsalar ro'yxati: rang, razmer, soni */
@@ -806,9 +857,9 @@
       modes.append(el('button', { type: 'button', 'data-colored': String(value), onclick: () => { colored = value; render(true); } }, text));
     }
     steps.forEach((step, i) => {
-      stageTabs.append(el('button', { type: 'button', 'data-stage': String(i + 1), onclick: () => { stage = i + 1; render(true); } }, `${i + 1}. ${step.title}`));
+      stageTabs.append(el('button', { type: 'button', 'data-stage': String(i + 1), onclick: () => { stopPlay(); stage = i + 1; render(true); } }, `${i + 1}. ${step.title}`));
     });
-    stageTabs.append(el('button', { type: 'button', 'data-stage': 'null', onclick: () => { stage = null; render(true); } }, 'Hammasi'));
+    stageTabs.append(el('button', { type: 'button', 'data-stage': 'null', onclick: () => { stopPlay(); stage = null; render(true); } }, 'Hammasi'));
     if (numbers.length > 1) {
       for (const only of [...numbers, null]) {
         tabs.append(el('button', { type: 'button', 'data-only': String(only), onclick: () => choose(only) },
@@ -823,6 +874,7 @@
       numbers.length > 1 ? tabs : null,
       modes,
       el('h3', { class: 'sub' }, "Yig'ish tartibi"),
+      playButton,
       stageTabs,
       stageText,
       counts,
@@ -832,6 +884,7 @@
         el('button', { type: 'button', 'aria-label': 'Uzoqlashtirish', onclick: () => viewer.zoom(1.25) }, '−'),
         el('button', { type: 'button', onclick: () => viewer.reset() }, 'Boshidan')),
       pickInfo,
+      assemblyVideo(),
       el('p', { class: 'hint' }, "Surib aylantiring, ikki barmoq yoki g'ildirak bilan kattalashtiring. Yaqinlashtirsangiz, kichik apalavkalarning ham razmeri chiqadi."));
   }
 

@@ -840,7 +840,7 @@
     });
     if (window.ResizeObserver) new ResizeObserver(draw).observe(canvas);
 
-    return { element, canvas, show, zoom, reset };
+    return { element, canvas, show, zoom, reset, turn };
   }
 
   /* Nur qutiga limit gacha tegsa masofani, aks holda null qaytaradi */
