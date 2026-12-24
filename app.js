@@ -748,26 +748,6 @@
   }
   const pickInfo = el('p', { class: 'pick', 'aria-live': 'polite' });
 
-  /* Yig'ish videosi (YouTube): faqat ochilganda yuklanadi, internet kerak */
-  const VIDEO_ID = 'kiJyyUGO6jM';
-  function assemblyVideo() {
-    const box = el('details', { class: 'video' },
-      el('summary', null, "Yig'ish videosi", el('small', null, 'apalavka qanday terilishi (YouTube)')));
-    box.addEventListener('toggle', () => {
-      if (!box.open || box.querySelector('iframe')) return;
-      box.append(
-        el('div', { class: 'video-frame' }, el('iframe', {
-          src: `https://www.youtube-nocookie.com/embed/${VIDEO_ID}?rel=0`,
-          title: "Apalavka yig'ish videosi", loading: 'lazy', allowfullscreen: true,
-          allow: 'accelerometer; autoplay; encrypted-media; picture-in-picture; fullscreen',
-          referrerpolicy: 'strict-origin-when-cross-origin',
-        })),
-        el('p', { class: 'hint' }, "Video ochilmasa yoki internet bo'lmasa: ",
-          el('a', { href: `https://youtu.be/${VIDEO_ID}`, target: '_blank', rel: 'noopener' }, "YouTube'da ochish")));
-    });
-    return box;
-  }
-
   function view3dCard(result, items) {
     if (viewer === undefined) {
       viewer = View3D.create((text) => { pickInfo.textContent = text || 'Detalni bossangiz, razmeri shu yerda chiqadi.'; });
@@ -789,41 +769,47 @@
     const panelsUsed = state.inventory.filter((i) => i.kind === 'panel').reduce((sum, i) => sum + (result.used.get(i.id) || 0), 0);
     const cornersUsed = state.inventory.filter((i) => i.kind === 'burchak' || i.kind === 'tashqi').reduce((sum, i) => sum + (result.used.get(i.id) || 0), 0);
     const steps = [
-      { title: 'Apalavka', text: `Apalavkalarni betonning ikki yoniga ro'baro' qilib turg'azing, burchaklarga burchak elementlarini qo'ying: ${panelsUsed} ta apalavka, ${cornersUsed} ta burchak.` },
-      { title: 'Shtir-pona', text: `Qo'shni apalavkalarni choklari bo'ylab ramka teshiklaridan shtir va pona bilan ulang: ${hw.pins} ta.` },
-      ...(hw.tiePoints.length ? [{ title: 'Tortqi', text: `Ro'baro' yuzlarda bir joyga to'g'ri kelgan choklarning teshiklaridan tortqi o'tkazing (120 li chokda 7 teshikdan 2-, 4-, 6-): ${hw.ties.map((t) => `${t.length} sm — ${t.count} ta`).join(', ')}.` }] : []),
-      ...(hw.pipes ? [{ title: 'Truba', text: `Trubani apalavka qatorlari chetiga qo'ying: gorizontal trubaga katta ilgak, tik trubaga kichik ilgak. ${hw.pipes.byLength.map((p) => `${p.length} sm truba — ${p.count} ta`).join(', ')}; ilgak: katta ${hw.pipes.bigHooks}, kichik ${hw.pipes.smallHooks}.` }] : []),
+      { no: 1, title: 'Apalavka', text: `Apalavkalarni betonning ikki yoniga ro'baro' qilib turg'azing, burchaklarga burchak elementlarini qo'ying: ${panelsUsed} ta apalavka, ${cornersUsed} ta burchak.` },
+      { no: 2, title: 'Shtir-pona', text: `Qo'shni apalavkalarni choklari bo'ylab ramka teshiklaridan shtir va pona bilan ulang: ${hw.pins} ta.` },
+      ...(hw.tiePoints.length ? [{ no: 3, title: 'Tortqi', text: `Ro'baro' yuzlarda bir joyga to'g'ri kelgan choklarning teshiklaridan tortqi o'tkazing (120 li chokda 7 teshikdan 2-, 4-, 6-): ${hw.ties.map((t) => `${t.length} sm — ${t.count} ta`).join(', ')}.` }] : []),
+      ...(hw.pipes ? [{ no: 4, title: 'Truba', text: `Trubani apalavka qatorlari chetiga qo'ying: gorizontal trubaga katta ilgak, tik trubaga kichik ilgak. ${hw.pipes.byLength.map((p) => `${p.length} sm truba — ${p.count} ta`).join(', ')}; ilgak: katta ${hw.pipes.bigHooks}, kichik ${hw.pipes.smallHooks}.` }] : []),
     ];
     const stageTabs = el('div', { class: 'segments' });
-    /* Mijozga ko'rsatish: qadamlar o'zi ketma-ket ochiladi, sahna sekin aylanadi */
+    /* Mijozga ko'rsatish: detallar ketma-ket o'z joyiga keladi (apalavka, shtir-pona, tortqi, truba), sahna sekin aylanadi */
     let playing = null;
-    const stopPlay = () => {
+    const stopPlay = (finish = true) => {
       if (!playing) return;
-      clearInterval(playing.spin);
-      clearTimeout(playing.next);
+      cancelAnimationFrame(playing.raf);
       playing = null;
       playButton.textContent = "▶ Yig'ishni ko'rsat";
+      if (finish) { stage = null; render(true); }
     };
     function startPlay() {
-      stopPlay();
-      stage = 1;
+      stopPlay(false);
+      stage = null;
       render(true);
+      const scene = View3D.buildScene(result, nameOf, current, colored ? sizeColor : null);
+      if (scene.boxes.length > 25000) return; // juda katta sahna: animatsiya og'ir bo'ladi
+      const anim = View3D.animation(scene);
+      viewer.show(scene, true);
       playButton.textContent = "■ To'xtatish";
-      playing = {
-        spin: setInterval(() => {
-          if (!document.body.contains(viewer.element)) return stopPlay();
-          viewer.turn(-1.6, 0);
-        }, 50),
-        next: null,
-      };
-      const advance = () => {
+      const begun = performance.now();
+      let last = begun;
+      playing = { raf: 0 };
+      const tick = (now) => {
         if (!playing) return;
-        if (stage >= steps.length) { stage = null; render(true); stopPlay(); return; }
-        stage += 1;
-        render(true);
-        playing.next = setTimeout(advance, 3500);
+        if (!document.body.contains(viewer.element)) return stopPlay(false);
+        const time = (now - begun) / 1000;
+        const dt = Math.min(0.1, (now - last) / 1000);
+        last = now;
+        if (time >= anim.duration) { viewer.frame(null, 0); stopPlay(); return; }
+        const no = anim.stageAt(time);
+        stageText.textContent = (steps.find((step) => step.no === no) || {}).text || '';
+        stageText.hidden = false;
+        viewer.frame(anim.reveal(time), dt * 0.22);
+        playing.raf = requestAnimationFrame(tick);
       };
-      playing.next = setTimeout(advance, 3500);
+      playing.raf = requestAnimationFrame(tick);
     }
     const playButton = el('button', { type: 'button', class: 'play', onclick: () => (playing ? stopPlay() : startPlay()) }, "▶ Yig'ishni ko'rsat");
     const stageText = el('p', { class: 'hint stage-text' });
@@ -845,7 +831,7 @@
       [...tabs.children].forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.only === String(current))));
       [...modes.children].forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.colored === String(colored))));
       [...stageTabs.children].forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.stage === String(stage))));
-      stageText.textContent = stage ? steps[stage - 1].text : '';
+      stageText.textContent = stage ? (steps.find((step) => step.no === stage) || {}).text || '' : '';
       stageText.hidden = !stage;
       const scene = View3D.buildScene(result, nameOf, current, colored ? sizeColor : null, stage);
       viewer.show(scene, keepCamera);
@@ -857,7 +843,7 @@
       modes.append(el('button', { type: 'button', 'data-colored': String(value), onclick: () => { colored = value; render(true); } }, text));
     }
     steps.forEach((step, i) => {
-      stageTabs.append(el('button', { type: 'button', 'data-stage': String(i + 1), onclick: () => { stopPlay(); stage = i + 1; render(true); } }, `${i + 1}. ${step.title}`));
+      stageTabs.append(el('button', { type: 'button', 'data-stage': String(step.no), onclick: () => { stopPlay(); stage = step.no; render(true); } }, `${i + 1}. ${step.title}`));
     });
     stageTabs.append(el('button', { type: 'button', 'data-stage': 'null', onclick: () => { stopPlay(); stage = null; render(true); } }, 'Hammasi'));
     if (numbers.length > 1) {
@@ -884,7 +870,6 @@
         el('button', { type: 'button', 'aria-label': 'Uzoqlashtirish', onclick: () => viewer.zoom(1.25) }, '−'),
         el('button', { type: 'button', onclick: () => viewer.reset() }, 'Boshidan')),
       pickInfo,
-      assemblyVideo(),
       el('p', { class: 'hint' }, "Surib aylantiring, ikki barmoq yoki g'ildirak bilan kattalashtiring. Yaqinlashtirsangiz, kichik apalavkalarning ham razmeri chiqadi."));
   }
 

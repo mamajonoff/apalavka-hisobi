@@ -37,13 +37,18 @@
       boxes: [], lines: [], picks: [], labels: [], counts: new Map(),
       min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity],
       stage: 1, // yig'ish qadami: 1 apalavka, 2 shtir-pona, 3 tortqi, 4 truba
+      group: 0, dir: [0, 0, 0], travel: 0, // animatsiya: bir vaqtda keladigan detallar guruhi
+      groupCount: 0, lineMeta: [],
     };
+    /* Yangi guruh boshlanadi: detal shu yo'nalishdan travel sm masofadan kelib o'rniga tushadi */
+    scene.begin = (dir, travel = 45) => { scene.group = ++scene.groupCount; scene.dir = dir; scene.travel = travel; };
+    scene.end = () => { scene.group = 0; };
     scene.count = (id) => scene.counts.set(id, (scene.counts.get(id) || 0) + 1);
 
     scene.box = (a, b, color, countInBounds = true) => {
       const min = [0, 1, 2].map((i) => Math.min(a[i], b[i]));
       const max = [0, 1, 2].map((i) => Math.max(a[i], b[i]));
-      scene.boxes.push({ min, max, color, stage: scene.stage });
+      scene.boxes.push({ min, max, color, stage: scene.stage, group: scene.group, dir: scene.dir, travel: scene.travel });
       if (countInBounds) {
         for (let i = 0; i < 3; i++) {
           scene.min[i] = Math.min(scene.min[i], min[i]);
@@ -65,6 +70,7 @@
   }
 
   function addPanel(scene, frame, u, v, w, h, style, text) {
+    scene.begin(frame.N, 45);
     const box = (u1, v1, d1, u2, v2, d2, c) => scene.box(point(frame, u1, v1, d1), point(frame, u2, v2, d2), c);
     const g = 0.5;
     const color = style.frame;
@@ -86,11 +92,15 @@
 
     /* Apalavkalar chegarasi ko'rinib turishi uchun qora chiziq */
     const ring = [[u, v], [u + w, v], [u + w, v + h], [u, v + h]].map(([a, b]) => point(frame, a, b, DEPTH + 0.15));
-    for (let i = 0; i < 4; i++) scene.lines.push(ring[i], ring[(i + 1) % 4]);
+    for (let i = 0; i < 4; i++) {
+      scene.lines.push(ring[i], ring[(i + 1) % 4]);
+      scene.lineMeta.push({ group: scene.group, stage: scene.stage, dir: scene.dir, travel: scene.travel });
+    }
 
     const a = point(frame, u, v, 0);
     const b = point(frame, u + w, v + h, DEPTH);
     scene.picks.push({ min: [0, 1, 2].map((i) => Math.min(a[i], b[i])), max: [0, 1, 2].map((i) => Math.max(a[i], b[i])), text });
+    scene.end();
   }
 
   function addFace(scene, frame, face, look) {
@@ -118,6 +128,7 @@
     face.columns.forEach((column, i) => {
       if (i > 0) {
         let v = 0;
+        scene.begin(frame.N, 14);
         for (const piece of column.pieces) {
           const slots = Math.max(2, Math.round(piece.h / 15) - 1);
           for (let k = 0; k < slots; k++) {
@@ -126,6 +137,7 @@
           }
           v += piece.h;
         }
+        scene.end();
       }
       edge += column.width;
     });
@@ -133,9 +145,11 @@
 
     /* Apalavka tushmagan joylar: taxta */
     const wood = (u1, v1, u2, v2) => {
+      scene.begin(frame.N, 30);
       const box = scene.box(point(frame, u1, v1, 0), point(frame, u2, v2, 2.5), COLORS.wood);
       scene.picks.push({ ...box, text: `Bo'sh joy ${Math.round(u2 - u1)}×${Math.round(v2 - v1)} sm (taxta) — ${face.label}` });
       addLabel(scene, frame, u1, v1, u2 - u1, v2 - v1, 2.5, `taxta ${Math.round(u2 - u1)}`);
+      scene.end();
     };
     if (face.L > u) wood(u + 0.3, 0, face.L, face.H);
     let at = 0;
@@ -156,6 +170,7 @@
     const y0 = corner.y || 0; // qatlamning balandlik boshi
     let y = y0;
     for (const piece of corner.pieces) {
+      scene.begin([sx, 0, sz], 40);
       const top = y + piece.h - 0.6;
       /* 1-qanot 1-apalavka ramkasining chekka yuziga, 2-qanot 2-apalavkaning chekka yuziga taqalgan */
       const a = scene.box([x, y, z], [x + sx * thick, top, z + sz * leg], COLORS.outer);
@@ -169,6 +184,7 @@
         scene.box([x + sx * 3, k, z + sz * thick], [x + sx * 4.8, k + 1.8, z + sz * (thick + 3)], COLORS.floor);
       }
       scene.stage = 1;
+      scene.end();
       y += piece.h;
     }
     if (y < y0 + corner.H) {
@@ -275,10 +291,13 @@
       const reach = DEPTH + 3;
       const from = Math.max(tie.from, tie.to) + reach;
       const to = Math.min(tie.from, tie.to) - reach;
+      const sign = tie.from >= tie.to ? 1 : -1;
+      scene.begin(tie.axis === 'x' ? [0, 0, sign] : [sign, 0, 0], 70);
       for (const y of tie.heights) {
         if (tie.axis === 'x') scene.box([cx + tie.at - 0.4, y - 1.5, cz + from], [cx + tie.at + 0.4, y + 1.5, cz + to], COLORS.tie);
         else scene.box([cx + from, y - 1.5, cz + tie.at - 0.4], [cx + to, y + 1.5, cz + tie.at + 0.4], COLORS.tie);
       }
+      scene.end();
     }
 
     /* Truba: apalavka ramkasining tashqi tomonida, ilgak bilan (gorizontalga katta, tikka kichik) */
@@ -291,6 +310,7 @@
       const xs = [seg.x1, seg.x2].map((v) => cx + v + seg.nx * out);
       const zs = [seg.z1, seg.z2].map((v) => cz + v + seg.nz * out);
       const lift = shape.type === 'plita' && shape.onto == null ? 20 : 0;
+      scene.begin([seg.nx, 0, seg.nz], 45);
       const box = scene.box(
         [Math.min(...xs) - half, seg.y1 + lift - (seg.kind === 'h' ? half : 0), Math.min(...zs) - half],
         [Math.max(...xs) + half, seg.y2 + lift + (seg.kind === 'h' ? half : 0), Math.max(...zs) + half],
@@ -305,6 +325,7 @@
         const along = seg.kind === 'h' ? [Math.abs(seg.x2 - seg.x1) > 0 ? 1.2 : reach, Math.abs(seg.z2 - seg.z1) > 0 ? 1.2 : reach] : [reach, reach];
         scene.box([hx - along[0], seg.kind === 'v' ? hy - 1.2 : hy - reach, hz - along[1]], [hx + along[0], seg.kind === 'v' ? hy + 1.2 : hy + reach, hz + along[1]], COLORS.hook);
       }
+      scene.end();
     }
     scene.stage = 1;
   }
@@ -493,13 +514,16 @@
     [[0, 0, -1], [[0, 0, 0], [0, 1, 0], [1, 1, 0], [1, 0, 0]]],
   ];
 
-  function triangles(boxes) {
-    const data = new Float32Array(boxes.length * 6 * 6 * 9);
+  /* reveal(box) — yig'ish animatsiyasi: null bo'lsa detal hali yo'q, aks holda siljish [dx, dy, dz] */
+  function triangles(boxes, reveal) {
+    const shown = reveal ? boxes.map((box) => [box, reveal(box)]).filter((pair) => pair[1]) : boxes.map((box) => [box, null]);
+    const data = new Float32Array(shown.length * 6 * 6 * 9);
     let n = 0;
-    for (const box of boxes) {
+    for (const [box, move] of shown) {
+      const d = move || [0, 0, 0];
       for (const [normal, quad] of SIDES) {
         for (const i of [0, 1, 2, 0, 2, 3]) {
-          for (let k = 0; k < 3; k++) data[n++] = quad[i][k] ? box.max[k] : box.min[k];
+          for (let k = 0; k < 3; k++) data[n++] = (quad[i][k] ? box.max[k] : box.min[k]) + d[k];
           for (let k = 0; k < 3; k++) data[n++] = box.color[k];
           for (let k = 0; k < 3; k++) data[n++] = normal[k];
         }
@@ -512,6 +536,62 @@
     const data = new Float32Array(points.length * 9);
     points.forEach((p, i) => data.set([...p, ...color, 0, 0, 0], i * 9));
     return data;
+  }
+
+  /* Animatsiya paytida chiziqlar ham detal bilan birga keladi */
+  function movingLines(scene, reveal) {
+    if (!reveal) return scene.lines;
+    const out = [];
+    scene.lineMeta.forEach((meta, i) => {
+      const move = meta.group ? reveal(meta) : [0, 0, 0];
+      if (!move) return;
+      for (const p of [scene.lines[2 * i], scene.lines[2 * i + 1]]) out.push(p.map((v, k) => v + move[k]));
+    });
+    return out;
+  }
+
+  /*
+   * Yig'ish animatsiyasi: detallar ketma-ket (qadam bo'yicha: apalavka, shtir-pona, tortqi, truba)
+   * o'z joyiga siljib keladi. reveal(time) — shu vaqtdagi ko'rinish funksiyasi.
+   */
+  function animation(scene) {
+    const PAUSE = 0.6;
+    const FLY = 0.55;
+    const byStage = new Map();
+    for (const box of scene.boxes) {
+      if (!box.group) continue;
+      if (!byStage.has(box.stage)) byStage.set(box.stage, new Map());
+      const groups = byStage.get(box.stage);
+      const at = groups.get(box.group) || { group: box.group, y: Infinity, p: Infinity };
+      at.y = Math.min(at.y, box.min[1]);
+      at.p = Math.min(at.p, box.min[0] + box.min[2]);
+      groups.set(box.group, at);
+    }
+    const start = new Map();
+    const spans = [];
+    let cursor = 0.4;
+    for (const stage of [...byStage.keys()].sort((a, b) => a - b)) {
+      /* Pastdan tepaga, chapdan o'ngga */
+      const list = [...byStage.get(stage).values()].sort((a, b) => Math.round(a.y / 8) - Math.round(b.y / 8) || a.p - b.p);
+      const length = Math.min(8, Math.max(1.8, list.length * 0.16));
+      list.forEach((entry, i) => start.set(`${stage}:${entry.group}`, cursor + (list.length > 1 ? (i / (list.length - 1)) * (length - FLY) : 0)));
+      spans.push({ stage, from: cursor, to: cursor + length });
+      cursor += length + PAUSE;
+    }
+    return {
+      duration: cursor,
+      stageAt: (time) => {
+        const found = spans.find((span) => time < span.to + PAUSE) || spans[spans.length - 1];
+        return found ? found.stage : 1;
+      },
+      reveal: (time) => (box) => {
+        if (!box.group) return [0, 0, 0];
+        const local = (time - start.get(`${box.stage}:${box.group}`)) / FLY;
+        if (!(local > 0)) return null;
+        const k = (1 - Math.min(1, local)) ** 3 * box.travel;
+        return [box.dir[0] * k, box.dir[1] * k, box.dir[2] * k];
+      },
+    };
   }
 
   function outline(box) {
@@ -581,6 +661,7 @@
     }
 
     let scene = null;
+    let revealFn = null;
     const camera = { yaw: 0.6, pitch: 0.4, distance: 500, target: [0, 0, 0], start: null };
 
     /* Kamera o'qlari: oldinga, o'ngga, yuqoriga */
@@ -664,7 +745,7 @@
       const w = width / ratio;
       const h = height / ratio;
       pen.clearRect(0, 0, w, h);
-      if (!scene) return;
+      if (!scene || revealFn) return; // animatsiya paytida yozuvlar yo'q
 
       const { f, r, u, eye } = basis();
       const tanY = Math.tan(FOV / 2);
@@ -753,6 +834,7 @@
     /* keepCamera: faqat ranglar almashganda ko'rish burchagi saqlanadi */
     function show(next, keepCamera) {
       scene = next;
+      revealFn = null;
       upload('solid', triangles(scene.boxes));
       upload('lines', lineData(scene.lines, [0.08, 0.06, 0.02]));
       upload('mark', new Float32Array(0));
@@ -768,6 +850,16 @@
       });
       camera.distance = fitDistance(canvas.clientWidth / canvas.clientHeight || 1);
       camera.start = { yaw: camera.yaw, pitch: camera.pitch, distance: camera.distance, target: camera.target };
+      draw();
+    }
+
+    /* Animatsiya kadri: reveal(box) yoki null (hammasi joyida), kamerani dyaw radianga burish */
+    function frame(reveal, dyaw) {
+      if (!scene) return;
+      revealFn = reveal;
+      upload('solid', triangles(scene.boxes, reveal));
+      upload('lines', lineData(movingLines(scene, reveal), [0.08, 0.06, 0.02]));
+      camera.yaw -= dyaw || 0;
       draw();
     }
 
@@ -840,7 +932,7 @@
     });
     if (window.ResizeObserver) new ResizeObserver(draw).observe(canvas);
 
-    return { element, canvas, show, zoom, reset, turn };
+    return { element, canvas, show, zoom, reset, turn, frame };
   }
 
   /* Nur qutiga limit gacha tegsa masofani, aks holda null qaytaradi */
@@ -858,7 +950,7 @@
     return from;
   }
 
-  const api = { buildScene, planSvg, create, COLORS, PALETTE };
+  const api = { buildScene, planSvg, create, animation, COLORS, PALETTE };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.View3D = api;
 })(typeof window !== 'undefined' ? window : globalThis);
