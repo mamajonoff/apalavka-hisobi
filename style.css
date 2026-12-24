@@ -490,3 +490,50 @@ details[open] summary { margin-bottom: 12px; }
 .plain { margin: 0 0 8px; padding-left: 20px; }
 .plain li { margin: 2px 0; }
 .client td:nth-child(n+2), .client th:nth-child(n+2) { text-align: right; white-space: nowrap; }
+
+/* Sayr rejimi */
+.view3d-hud {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: 8px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(17, 24, 39, 0.78);
+  color: #fff;
+  font-size: 0.78rem;
+  pointer-events: none;
+}
+.view3d-hud button { pointer-events: auto; flex: none; padding: 6px 12px; border: 0; border-radius: 8px; background: #f7b500; color: #1f2937; font: inherit; font-weight: 700; cursor: pointer; }
+.play-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.play.walk { background: #1f2937; color: #fff; }
+
+.view3d-joy {
+  position: absolute;
+  left: 18px;
+  bottom: 18px;
+  width: 124px;
+  height: 124px;
+  border-radius: 50%;
+  background: rgba(17, 24, 39, 0.28);
+  border: 2px solid rgba(255, 255, 255, 0.7);
+  touch-action: none;
+}
+.view3d-joy i {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 54px;
+  height: 54px;
+  margin: -27px 0 0 -27px;
+  border-radius: 50%;
+  background: rgba(247, 181, 0, 0.9);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+canvas.view3d { touch-action: none; }
+@media (pointer: coarse) { .view3d-hud { font-size: 0.68rem; padding: 5px 8px; } }

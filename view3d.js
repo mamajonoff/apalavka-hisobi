@@ -621,6 +621,61 @@
     varying vec3 shade;
     void main() { gl_FragColor = vec4(shade, 1.0); }`;
 
+  /* ---------- Sayr: odam shaklidagi qahramon ---------- */
+
+  /* Qahramon (bo'yi ~165 sm): qutilardan; oyoq va qo'llari yurganda tebranadi. face — qaragan tomon (radian) */
+  const BODY = [
+    { c: [0, 8, 0], size: [12, 16, 15], color: [0.16, 0.13, 0.11], leg: 1 }, // etik
+    { c: [0, 48, 0], size: [12, 64, 14], color: [0.20, 0.25, 0.36], leg: 1 }, // shim
+    { c: [0, 110, 0], size: [30, 50, 18], color: [0.97, 0.55, 0.13] }, // jilet
+    { c: [0, 111, 0], size: [31, 6, 19], color: [0.92, 0.93, 0.80] }, // yaltiroq chiziq
+    { c: [0, 147, 0], size: [17, 19, 17], color: [0.88, 0.69, 0.55] }, // bosh
+    { c: [0, 158, 0], size: [21, 8, 21], color: [0.97, 0.80, 0.10] }, // kaska
+    { c: [0, 155, 7], size: [21, 3, 10], color: [0.97, 0.80, 0.10] }, // kaska soyaboni
+  ];
+  const ARM = { c: [0, -20, 0], size: [9, 44, 10], color: [0.97, 0.55, 0.13] };
+
+  function actorData(x, z, face, phase, amount) {
+    const verts = [];
+    const sinF = Math.sin(face);
+    const cosF = Math.cos(face);
+    const place = (part, pivot, angle, offsetX) => {
+      const sinA = Math.sin(angle);
+      const cosA = Math.cos(angle);
+      const half = part.size.map((v) => v / 2);
+      const toWorld = (p, isNormal) => {
+        let [px, py, pz] = p;
+        if (angle) { // pivot atrofida x o'qi bo'yicha burish
+          const y2 = py * cosA - pz * sinA;
+          const z2 = py * sinA + pz * cosA;
+          py = y2;
+          pz = z2;
+        }
+        if (!isNormal) { px += offsetX; py += pivot; }
+        return [px * cosF + pz * sinF, py, -px * sinF + pz * cosF];
+      };
+      for (const [normal, quad] of SIDES) {
+        for (const i of [0, 1, 2, 0, 2, 3]) {
+          const local = [0, 1, 2].map((k) => part.c[k] + (quad[i][k] ? half[k] : -half[k]));
+          const w = toWorld(local, false);
+          const n = toWorld(normal, true);
+          verts.push(w[0] + x, w[1], w[2] + z, ...part.color, ...n);
+        }
+      }
+    };
+    const swing = Math.sin(phase) * 0.75 * amount;
+    BODY.forEach((part) => {
+      if (part.leg) { // ikki oyoq: bel (85 sm) atrofida qarama-qarshi tebranadi
+        const shifted = { ...part, c: [0, part.c[1] - 85, 0] };
+        place(shifted, 85, swing, -7);
+        place(shifted, 85, -swing, 7);
+      } else place(part, 0, 0, 0);
+    });
+    place(ARM, 133, -swing, -20);
+    place(ARM, 133, swing, 20);
+    return new Float32Array(verts);
+  }
+
   /* Bitta ko'rsatkich yaratiladi va qayta ishlatiladi. WebGL bo'lmasa null qaytaradi. */
   function create(onPick) {
     const element = document.createElement('div');
@@ -651,8 +706,8 @@
 
     const attributes = ['position', 'color', 'normal'].map((name) => gl.getAttribLocation(program, name));
     const matrixLocation = gl.getUniformLocation(program, 'matrix');
-    const buffers = { solid: gl.createBuffer(), lines: gl.createBuffer(), mark: gl.createBuffer() };
-    const sizes = { solid: 0, lines: 0, mark: 0 };
+    const buffers = { solid: gl.createBuffer(), lines: gl.createBuffer(), mark: gl.createBuffer(), actor: gl.createBuffer() };
+    const sizes = { solid: 0, lines: 0, mark: 0, actor: 0 };
 
     function upload(name, data) {
       gl.bindBuffer(gl.ARRAY_BUFFER, buffers[name]);
@@ -662,6 +717,7 @@
 
     let scene = null;
     let revealFn = null;
+    let walk = null; // sayr holati
     const camera = { yaw: 0.6, pitch: 0.4, distance: 500, target: [0, 0, 0], start: null };
 
     /* Kamera o'qlari: oldinga, o'ngga, yuqoriga */
@@ -712,7 +768,7 @@
         gl.enable(gl.DEPTH_TEST);
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
         gl.uniformMatrix4fv(matrixLocation, false, matrix(width / height));
-        for (const [name, mode] of [['solid', gl.TRIANGLES], ['lines', gl.LINES], ['mark', gl.LINES]]) {
+        for (const [name, mode] of [['solid', gl.TRIANGLES], ['actor', gl.TRIANGLES], ['lines', gl.LINES], ['mark', gl.LINES]]) {
           if (!sizes[name]) continue;
           if (name === 'mark') gl.disable(gl.DEPTH_TEST);
           gl.bindBuffer(gl.ARRAY_BUFFER, buffers[name]);
@@ -745,7 +801,7 @@
       const w = width / ratio;
       const h = height / ratio;
       pen.clearRect(0, 0, w, h);
-      if (!scene || revealFn) return; // animatsiya paytida yozuvlar yo'q
+      if (!scene || revealFn || walk) return; // animatsiya va sayr paytida yozuvlar yo'q
 
       const { f, r, u, eye } = basis();
       const tanY = Math.tan(FOV / 2);
@@ -833,6 +889,7 @@
 
     /* keepCamera: faqat ranglar almashganda ko'rish burchagi saqlanadi */
     function show(next, keepCamera) {
+      if (walk) stopWalk();
       scene = next;
       revealFn = null;
       upload('solid', triangles(scene.boxes));
@@ -864,6 +921,7 @@
     }
 
     function zoom(factor) {
+      if (walk) { walk.dist = Math.min(700, Math.max(80, walk.dist * factor)); return; }
       if (!camera.start) return;
       const base = camera.start.distance;
       camera.distance = Math.min(base * 3, Math.max(Math.min(base * 0.15, 150), camera.distance * factor));
@@ -927,12 +985,168 @@
       zoom(e.deltaY > 0 ? 1.12 : 1 / 1.12);
     }, { passive: false });
     canvas.addEventListener('keydown', (e) => {
+      if (walk) return;
       const keys = { ArrowLeft: [30, 0], ArrowRight: [-30, 0], ArrowUp: [0, 30], ArrowDown: [0, -30] };
       if (keys[e.key]) { e.preventDefault(); turn(...keys[e.key]); }
     });
     if (window.ResizeObserver) new ResizeObserver(draw).observe(canvas);
 
-    return { element, canvas, show, zoom, reset, turn, frame };
+    /* ---------- Sayr ---------- */
+
+    const WALK_RADIUS = 24;
+    const CELL = 100;
+
+    function stopWalk() {
+      if (!walk) return;
+      cancelAnimationFrame(walk.raf);
+      window.removeEventListener('keydown', walk.down);
+      window.removeEventListener('keyup', walk.up);
+      window.removeEventListener('blur', walk.blur);
+      walk.hud.remove();
+      walk.hud.pad.remove();
+      Object.assign(camera, walk.saved);
+      sizes.actor = 0;
+      walk = null;
+      draw();
+    }
+
+    function startWalk() {
+      if (!scene || walk) return;
+      /* To'siqlar: odam bo'yi oralig'idagi qolip qismlari (osti 30 sm gacha va 180 sm dan balandi o'tkazadi) */
+      const solids = scene.picks.filter((b) => b.min[1] < 180 && b.max[1] > 30);
+      const grid = new Map();
+      solids.forEach((box, index) => {
+        for (let i = Math.floor((box.min[0] - WALK_RADIUS) / CELL); i <= Math.floor((box.max[0] + WALK_RADIUS) / CELL); i++) {
+          for (let j = Math.floor((box.min[2] - WALK_RADIUS) / CELL); j <= Math.floor((box.max[2] + WALK_RADIUS) / CELL); j++) {
+            const key = `${i},${j}`;
+            if (!grid.has(key)) grid.set(key, []);
+            grid.get(key).push(index);
+          }
+        }
+      });
+      const blocked = (x, z) => {
+        const list = grid.get(`${Math.floor(x / CELL)},${Math.floor(z / CELL)}`);
+        if (!list) return false;
+        return list.some((index) => {
+          const b = solids[index];
+          const dx = Math.max(b.min[0] - x, 0, x - b.max[0]);
+          const dz = Math.max(b.min[2] - z, 0, z - b.max[2]);
+          return dx * dx + dz * dz < WALK_RADIUS * WALK_RADIUS;
+        });
+      };
+
+      const touch = Boolean(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+      const hud = document.createElement('div');
+      hud.className = 'view3d-hud';
+      hud.innerHTML = touch
+        ? "<span>Chapdagi doira — yurish (oxirigacha surilsa yuguradi) · o'ng tomonni sudrang — atrofga qarash · ikki barmoq — masofa</span>"
+        : "<span>W A S D yoki o'qlar — yurish · Shift — yugurish · sichqoncha bilan sudrang — atrofga qarash · g'ildirak — masofa · Esc — chiqish</span>";
+      const exit = document.createElement('button');
+      exit.type = 'button';
+      exit.textContent = 'Chiqish';
+      exit.addEventListener('click', stopWalk);
+      hud.append(exit);
+      element.append(hud);
+
+      /* Ekrandagi joystik (telefon va planshet) */
+      const joy = { x: 0, y: 0 };
+      const pad = document.createElement('div');
+      pad.className = 'view3d-joy';
+      const knob = document.createElement('i');
+      pad.append(knob);
+      const RANGE = 46;
+      const moveKnob = (e) => {
+        const box = pad.getBoundingClientRect();
+        let dx = e.clientX - (box.left + box.width / 2);
+        let dy = e.clientY - (box.top + box.height / 2);
+        const length = Math.hypot(dx, dy);
+        if (length > RANGE) { dx = (dx / length) * RANGE; dy = (dy / length) * RANGE; }
+        knob.style.transform = `translate(${dx}px, ${dy}px)`;
+        joy.x = dx / RANGE;
+        joy.y = -dy / RANGE;
+      };
+      const release = () => { joy.x = 0; joy.y = 0; knob.style.transform = ''; };
+      pad.addEventListener('pointerdown', (e) => { pad.setPointerCapture(e.pointerId); moveKnob(e); e.preventDefault(); });
+      pad.addEventListener('pointermove', (e) => { if (pad.hasPointerCapture(e.pointerId)) moveKnob(e); });
+      pad.addEventListener('pointerup', release);
+      pad.addEventListener('pointercancel', release);
+      if (touch) element.append(pad);
+      hud.pad = pad;
+
+      const keys = new Set();
+      const wanted = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight'];
+      const down = (e) => {
+        if (/^(INPUT|SELECT|TEXTAREA)$/.test((e.target || {}).tagName)) return;
+        if (e.code === 'Escape') return stopWalk();
+        if (wanted.includes(e.code)) { keys.add(e.code); e.preventDefault(); }
+      };
+      const up = (e) => keys.delete(e.code);
+      const blur = () => keys.clear();
+      window.addEventListener('keydown', down);
+      window.addEventListener('keyup', up);
+      window.addEventListener('blur', blur);
+
+      /* Boshlanish joyi: sahna oldida, sahnaga qarab; to'siq bo'lsa orqaga */
+      let x = (scene.min[0] + scene.max[0]) / 2;
+      let z = scene.max[2] + 180;
+      for (let k = 0; k < 20 && blocked(x, z); k++) z += 60;
+      walk = {
+        hud, down, up, blur, keys, joy, x, z, face: Math.PI, phase: 0, amount: 0, dist: 300,
+        saved: { yaw: camera.yaw, pitch: camera.pitch, distance: camera.distance, target: camera.target },
+        raf: 0,
+      };
+      camera.yaw = 0;
+      camera.pitch = 0.35;
+
+      let last = performance.now();
+      const tick = (now) => {
+        if (!walk) return;
+        const dt = Math.min(0.05, (now - last) / 1000);
+        last = now;
+        const pressed = (...codes) => codes.some((c) => keys.has(c));
+        const ahead = (pressed('KeyW', 'ArrowUp') ? 1 : 0) - (pressed('KeyS', 'ArrowDown') ? 1 : 0) + walk.joy.y;
+        const side = (pressed('KeyD', 'ArrowRight') ? 1 : 0) - (pressed('KeyA', 'ArrowLeft') ? 1 : 0) + walk.joy.x;
+        const { yaw } = camera;
+        let dx = -Math.sin(yaw) * ahead + Math.cos(yaw) * side;
+        let dz = -Math.cos(yaw) * ahead - Math.sin(yaw) * side;
+        const length = Math.hypot(dx, dz);
+        const moving = length > 0;
+        if (moving) {
+          const power = Math.min(1, length);
+          const run = pressed('ShiftLeft', 'ShiftRight') || power > 0.92;
+          const speed = (run ? 460 : 220) * (power < 0.92 ? Math.max(0.35, power) : 1);
+          dx = (dx / length) * speed * dt;
+          dz = (dz / length) * speed * dt;
+          if (!blocked(walk.x + dx, walk.z)) walk.x += dx;
+          if (!blocked(walk.x, walk.z + dz)) walk.z += dz;
+          const target = Math.atan2(dx, dz);
+          let diff = target - walk.face;
+          diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+          walk.face += diff * Math.min(1, dt * 12);
+          walk.phase += (speed * dt) * 0.045;
+        }
+        walk.amount += ((moving ? 1 : 0) - walk.amount) * Math.min(1, dt * 10);
+
+        /* Kamera: qahramon orqasida; devor bo'lsa yaqinlashadi */
+        camera.target = [walk.x, 105, walk.z];
+        const { f } = basis();
+        const back = [-f[0], -f[1], -f[2]];
+        let distance = walk.dist;
+        for (const box of scene.picks) {
+          const t = hit(camera.target, back, box, distance);
+          if (t !== null && t < distance) distance = Math.max(45, t - 10);
+        }
+        camera.distance += (distance - camera.distance) * Math.min(1, dt * (distance < camera.distance ? 30 : 6));
+
+        upload('actor', actorData(walk.x, walk.z, walk.face, walk.phase, walk.amount));
+        draw();
+        walk.raf = requestAnimationFrame(tick);
+      };
+      camera.distance = walk.dist;
+      walk.raf = requestAnimationFrame(tick);
+    }
+
+    return { element, canvas, show, zoom, reset, turn, frame, startWalk, stopWalk, get walking() { return Boolean(walk); } };
   }
 
   /* Nur qutiga limit gacha tegsa masofani, aks holda null qaytaradi */

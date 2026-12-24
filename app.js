@@ -811,6 +811,11 @@
       };
       playing.raf = requestAnimationFrame(tick);
     }
+    const walkButton = el('button', { type: 'button', class: 'play walk', onclick: () => {
+      stopPlay(false);
+      if (viewer.walking) viewer.stopWalk();
+      else { stage = null; render(true); viewer.startWalk(); viewer.element.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+    } }, '🚶 Sayr qilish');
     const playButton = el('button', { type: 'button', class: 'play', onclick: () => (playing ? stopPlay() : startPlay()) }, "▶ Yig'ishni ko'rsat");
     const stageText = el('p', { class: 'hint stage-text' });
 
@@ -860,7 +865,7 @@
       numbers.length > 1 ? tabs : null,
       modes,
       el('h3', { class: 'sub' }, "Yig'ish tartibi"),
-      playButton,
+      el('div', { class: 'play-row' }, playButton, walkButton),
       stageTabs,
       stageText,
       counts,

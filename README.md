@@ -75,3 +75,11 @@ Hisobdan keyin "Qo'lda terish" oynasida tomonni tanlang yoki tepadan chizmada ap
 ## Mijoz uchun ko'rinish
 
 Natija tepasida **Hisob | Mijoz uchun** tugmasi bor. "Mijoz uchun" ko'rinishda ombor qoldig'i, ogohlantirishlar, qo'lda terish va chegirma sozlamalari yashirinadi: obyekt tavsifi, nimalar kerakligi (soni, narxi, summasi), chegirma va to'lanadigan summa, so'ng 3D va yig'ish animatsiyasi chiqadi. "Chop etish" bilan qog'ozga yoki PDF ga chiqariladi.
+
+## Sayr (3D ichida yurish)
+
+3D ko'rinish ostidagi **🚶 Sayr qilish** tugmasi: sahnada qurilish kiyimidagi qahramon paydo bo'ladi, kamera uning orqasidan ergashadi (uchinchi shaxs).
+- Kompyuterda: W A S D yoki o'q tugmalari — yurish, Shift — yugurish, sichqoncha bilan sudrash — atrofga qarash, g'ildirak — kamera masofasi, Esc yoki "Chiqish" — chiqish.
+- Telefonda: chapdagi doira (joystik) — yurish (oxirigacha surilsa yuguradi), ekranning qolgan joyini sudrash — atrofga qarash, ikki barmoq — masofa.
+- Qahramon apalavka, burchak, truba va regillardan o'ta olmaydi (ular odam bo'yi oralig'ida bo'lsa); kamera devorga tiralsa yaqinlashadi. Apalavkaga bossangiz, razmeri chiqadi.
+- Faqat yer ustida yuradi: regil va monolit ustiga chiqmaydi. Sayr paytida razmer yozuvlari yashiriladi.
